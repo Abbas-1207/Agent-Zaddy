@@ -31,9 +31,39 @@ def pcm_to_wav(pcm: bytes) -> bytes:
     return buf.getvalue()
 
 
+def load_wav_16k(path: str) -> bytes:
+    """Read a WAV file as 16 kHz mono int16 PCM (downmix + linear resample if needed)."""
+    with wave.open(path, "rb") as w:
+        sr, ch, sw = w.getframerate(), w.getnchannels(), w.getsampwidth()
+        raw = w.readframes(w.getnframes())
+    if sw != 2:
+        raise ValueError("only 16-bit WAV is supported")
+    a = np.frombuffer(raw, np.int16).astype(np.float32)
+    if ch > 1:
+        a = a.reshape(-1, ch).mean(axis=1)
+    if sr != RATE:
+        n = int(len(a) * RATE / sr)
+        a = np.interp(np.linspace(0, len(a) - 1, n), np.arange(len(a)), a)
+    return a.astype(np.int16).tobytes()
+
+
 class Mic:
-    def __init__(self, out: queue.Queue, pause_s: float = 0.6, min_speech_s: float = 0.35,
-                 max_utt_s: float = 12.0, device: str | None = None, muted=lambda: False):
+    """Voice activity detection over a live microphone (or a WAV played in real time).
+
+    on_partial(pcm) is called every `partial_every` seconds while you're speaking (live
+    captions); on_final(pcm, t_end) when an utterance ends at a pause. Without callbacks
+    the finished utterance is put on `out` as ("audio", wav, t)."""
+
+    def __init__(self, out: queue.Queue | None = None, pause_s: float = 0.6, min_speech_s: float = 0.35,
+                 max_utt_s: float = 12.0, device: str | None = None, muted=lambda: False,
+                 on_partial=None, on_final=None, partial_every: float = 0.7):
+        self.on_partial, self.on_final, self.partial_every = on_partial, on_final, partial_every
+        self.finished = threading.Event()
+        if device and str(device).startswith("file:"):
+            self.backend = "file"
+            self.out, self.pause_s, self.min_speech_s, self.max_utt_s = out, pause_s, min_speech_s, max_utt_s
+            self.device, self.muted, self._stop, self.level = device[5:], muted, threading.Event(), 0.0
+            return
         try:
             import sounddevice  # noqa: F401  (cross-platform, PortAudio)
             self.backend = "sounddevice"
@@ -57,6 +87,15 @@ class Mic:
 
     def _chunks(self):
         """Yield 30 ms blocks of 16 kHz mono int16 PCM."""
+        if self.backend == "file":
+            pcm = load_wav_16k(self.device) + bytes(2 * int(RATE * 1.5))   # + trailing silence
+            t0 = time.monotonic()
+            for i, off in enumerate(range(0, len(pcm) - CHUNK * 2 + 1, CHUNK * 2)):
+                if self._stop.is_set():
+                    return
+                time.sleep(max(0.0, t0 + i * CHUNK / RATE - time.monotonic()))   # real-time pace
+                yield pcm[off:off + CHUNK * 2]
+            return
         if self.backend == "sounddevice":
             import sounddevice as sd
             with sd.RawInputStream(samplerate=RATE, channels=1, dtype="int16", blocksize=CHUNK,
@@ -84,6 +123,7 @@ class Mic:
         pre: list[bytes] = []
         voiced = silent = 0
         in_speech = False
+        next_partial = 0.0
         for data in self._chunks():
             rms = float(np.sqrt(np.mean(np.frombuffer(data, np.int16).astype(np.float32) ** 2)) + 1e-6)
             self.level = rms
@@ -96,13 +136,22 @@ class Mic:
                     voiced += 1
                     if voiced >= 3:
                         in_speech, speech, silent = True, pre[:], 0
+                        next_partial = self.partial_every
                 else:
                     voiced = 0
                 continue
             speech.append(data)
             silent = 0 if loud else silent + 1
             dur = len(speech) * CHUNK / RATE
+            if self.on_partial and dur >= next_partial and silent == 0:
+                next_partial = dur + self.partial_every
+                self.on_partial(b"".join(speech))
             if silent * CHUNK / RATE >= self.pause_s or dur >= self.max_utt_s:
                 if dur - silent * CHUNK / RATE >= self.min_speech_s:
-                    self.out.put(("audio", pcm_to_wav(b"".join(speech)), time.monotonic()))
+                    pcm = b"".join(speech[:len(speech) - max(0, silent - 10)])   # keep 300 ms tail
+                    if self.on_final:
+                        self.on_final(pcm, time.monotonic())
+                    else:
+                        self.out.put(("audio", pcm_to_wav(pcm), time.monotonic()))
                 in_speech, voiced, pre = False, 0, []
+        self.finished.set()

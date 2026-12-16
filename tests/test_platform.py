@@ -38,8 +38,67 @@ def test_vad_segments_utterances_at_pauses():
     mic = Mic.__new__(Mic)
     mic.out, mic.pause_s, mic.min_speech_s, mic.max_utt_s = out, 0.6, 0.35, 12.0
     mic.muted, mic._stop, mic.level, mic.backend, mic.device = (lambda: False), threading.Event(), 0.0, "test", None
+    mic.on_partial, mic.on_final, mic.partial_every, mic.finished = None, None, 0.7, threading.Event()
     mic._chunks = lambda: iter(blocks)
     mic._run()
     utts = [out.get_nowait() for _ in range(out.qsize())]
     assert len(utts) == 2
     assert all(u[0] == "audio" and u[1][:4] == b"RIFF" for u in utts)
+
+
+def test_vad_partials_and_finals():
+    """While speaking, partial callbacks fire with the growing utterance; a final per utterance."""
+    audio = _pcm(0.3, 0) + _pcm(2.0, 8000) + _pcm(1.0, 0)
+    blocks = [audio[i:i + CHUNK * 2] for i in range(0, len(audio), CHUNK * 2)]
+    partials, finals = [], []
+    mic = Mic.__new__(Mic)
+    mic.out, mic.pause_s, mic.min_speech_s, mic.max_utt_s = None, 0.6, 0.35, 12.0
+    mic.muted, mic._stop, mic.level, mic.backend, mic.device = (lambda: False), threading.Event(), 0.0, "test", None
+    mic.on_partial, mic.partial_every, mic.finished = partials.append, 0.7, threading.Event()
+    mic.on_final = lambda pcm, t: finals.append(pcm)
+    mic._chunks = lambda: iter(blocks)
+    mic._run()
+    assert len(partials) >= 2 and len(partials[-1]) > len(partials[0])     # growing captions
+    assert len(finals) == 1 and len(finals[0]) >= len(partials[-1])
+
+
+def test_hud_renders_offscreen():
+    """The Qt HUD paints every state without errors (headless)."""
+    import os, time
+    pytest = __import__("pytest")
+    pytest.importorskip("PySide6")
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+    from PySide6.QtGui import QImage
+    app = QApplication.instance() or QApplication([])
+    from opendive.overlay_qt import Hud
+    hud = Hud(composited=True)
+    for cmd in [{"op": "state", "state": "listening"}, {"op": "level", "v": 0.8},
+                {"op": "you", "text": "open the browser"}, {"op": "state", "state": "thinking", "text": "Planning"},
+                {"op": "confirm", "text": "Send it?", "seconds": 2}, {"op": "state", "state": "done", "text": "ok"}]:
+        hud.handle(cmd)
+        img = QImage(hud.width(), hud.height(), QImage.Format_ARGB32_Premultiplied)
+        hud.render(img)
+    assert hud.state == "done" and hud.agent == "ok"
+
+
+def test_voice_pipeline_skips_captions_when_busy():
+    import queue
+    from opendive.transcribe import VoicePipeline
+
+    class Slow:
+        name = "local"
+        def transcribe(self, pcm, partial=False):
+            time.sleep(0.3); return "partial" if partial else "final text"
+    import time
+    inbox = queue.Queue(); finals = []
+    vp = VoicePipeline(Slow(), inbox, on_partial=lambda t: None, on_final=lambda t, lat: finals.append(t)).start()
+    for _ in range(5):
+        vp.partial(b"\0" * 3200)
+    vp.final(b"\0" * 3200, time.monotonic())
+    deadline = time.monotonic() + 3
+    while not finals and time.monotonic() < deadline:
+        time.sleep(0.05)
+    vp.stop(); vp.join(2)
+    assert finals == ["final text"]
+    assert inbox.get_nowait()[1] == "final text"

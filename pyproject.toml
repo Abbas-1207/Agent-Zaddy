@@ -10,7 +10,9 @@ readme = "README.md"
 [project.optional-dependencies]
 bench = ["playwright>=1.45"]
 dev = ["pytest>=8"]
-voice = ["sounddevice>=0.4"]
+voice = ["sounddevice>=0.4", "faster-whisper>=1.0"]
+ui = ["PySide6-Essentials>=6.6"]
+all = ["sounddevice>=0.4", "faster-whisper>=1.0", "PySide6-Essentials>=6.6"]
 
 [project.scripts]
 opendive = "opendive.cli:main"

@@ -25,8 +25,17 @@ def main(argv=None):
     p.add_argument("--model", default=None,
                    help=f"policy model: an OpenRouter id (default {DEFAULT_MODEL}; {OMNI_MODEL} with --voice) "
                         "or claude-code:haiku / claude-code:sonnet to use the local Claude Code CLI")
-    p.add_argument("--voice", action="store_true", help="listen on the microphone (speech is sent as audio)")
-    p.add_argument("--asr-model", default=OMNI_MODEL, help="audio model used to transcribe when the policy model can't hear")
+    p.add_argument("--voice", action="store_true", help="listen on the microphone, with live transcription")
+    p.add_argument("--voice-file", default=None, help="play a 16-bit WAV as if spoken (implies --voice; demos/tests)")
+    p.add_argument("--transcribe", choices=["auto", "local", "remote", "off"], default="auto",
+                   help="speech-to-text: local faster-whisper (default when installed), remote OpenRouter audio "
+                        "model, or off (send raw audio to an audio-capable policy model)")
+    p.add_argument("--whisper-model", default="base", help="faster-whisper model: tiny, base, small, medium, large-v3-turbo, …")
+    p.add_argument("--caption-model", default="tiny", help="faster-whisper model for live captions ('' = same as --whisper-model)")
+    p.add_argument("--language", default=None, help="spoken language code (default: auto-detect)")
+    p.add_argument("--asr-model", default=OMNI_MODEL, help="OpenRouter audio model for --transcribe remote")
+    p.add_argument("--transcript", default=None, help="session transcript file (default ~/.opendive/transcripts/<time>.md)")
+    p.add_argument("--no-transcript", action="store_true", help="don't keep a session transcript")
     p.add_argument("--guard-model", default=GUARD_MODEL, help="second-stage safety reviewer ('' to disable)")
     p.add_argument("--speed", choices=SPEEDS, default="default")
     p.add_argument("--mode", choices=["dive", "classic"], default="dive",
@@ -61,7 +70,9 @@ def main(argv=None):
     from .model import Client, ModelError, make_client, model_modalities, native_coords
     from .overlay import Overlay
 
-    model = args.model or (OMNI_MODEL if args.voice else DEFAULT_MODEL)
+    if args.voice_file:
+        args.voice = True
+    model = args.model or (OMNI_MODEL if args.voice and args.transcribe == "off" else DEFAULT_MODEL)
     sp = SPEEDS[args.speed]
     try:
         client = make_client(model, reasoning=args.reasoning, fallbacks=args.fallbacks.split(","))
@@ -72,8 +83,18 @@ def main(argv=None):
     if "image" not in mods:
         sys.exit(f"{model} does not accept images; pick a vision model")
     asr = None
-    if args.voice and not audio_native:
-        asr = Client(args.asr_model, reasoning="none")
+    transcriber = None
+    if args.voice and args.transcribe != "off":
+        from .transcribe import make_transcriber
+        remote = None
+        if args.transcribe in ("auto", "remote") and os.environ.get("OPENROUTER_API_KEY"):
+            remote = Client(args.asr_model, reasoning="none")
+        transcriber = make_transcriber(args.transcribe, args.whisper_model, args.language, remote,
+                                       caption_model=args.caption_model or None)
+        if transcriber is None and not audio_native:
+            sys.exit("no speech-to-text available: pip install faster-whisper (or set OPENROUTER_API_KEY)")
+    elif args.voice and not audio_native:
+        sys.exit(f"--transcribe off needs an audio-capable model; {model} can't hear")
     guard_model = args.guard_model
     if guard_model == GUARD_MODEL and model.startswith("claude-code"):
         guard_model = "claude-code:haiku"          # same backend, no OpenRouter key needed
@@ -88,21 +109,47 @@ def main(argv=None):
                           display=args.display).start()
     ex = Executor(stream.to_screen, cursor_speed=sp["cursor"])
     ex.start_listeners()
-    ov = Overlay(args.overlay, display=args.display)
+    ov = Overlay(args.overlay, display=args.display, on_stop=lambda: ex.stopped.set())
+    ov.state("listening" if args.voice else "ready")
     inbox: queue.Queue = queue.Queue()
     settings = Settings(mode=args.mode, frames=sp["frames"], jpeg_quality=sp["jpeg"],
                         settle_quiet=sp["quiet"], max_steps=args.max_steps,
                         confirm_seconds=args.confirm_seconds, coords=native_coords(model))
+    from .transcript import Transcript
+    transcript = Transcript(args.transcript, model=model, enabled=not args.no_transcript)
     agent = Agent(client, stream, ex, ov, settings, inbox, reviewer=reviewer, asr=asr,
-                  audio_native=audio_native and args.voice, trace_dir=args.trace)
+                  audio_native=audio_native and args.voice and transcriber is None, trace_dir=args.trace,
+                  transcript=transcript, idle_state="listening" if args.voice else "ready")
 
-    mic = None
+    mic = voice = None
     if args.voice:
         from .audio import Mic
-        mic = Mic(inbox).start()
+        device = f"file:{args.voice_file}" if args.voice_file else None
+        if transcriber:
+            from .transcribe import VoicePipeline
+
+            def show_partial(text):          # live caption while you're still talking
+                print(f"\r\033[K🎙  {text}", end="", flush=True)
+                ov.you(text, partial=True)
+
+            def show_final(text, latency):
+                print(f"\r\033[K🗣  you: {text}   ({latency:.2f}s after you paused)", flush=True)
+                ov.you(text)
+
+            voice = VoicePipeline(transcriber, inbox, on_partial=show_partial, on_final=show_final).start()
+            mic = Mic(device=device, on_partial=voice.partial, on_final=voice.final).start()
+        else:
+            mic = Mic(inbox, device=device).start()
         print("🎙  listening… (speak your request; Esc Esc stops a task)")
 
-    interactive = args.interactive or args.voice or not args.task
+        def pump_level():                     # drive the HUD waveform from the mic level
+            while mic and not mic._stop.is_set():
+                ov.level(min(1.0, mic.level / 4000.0))
+                time.sleep(1 / 15)
+        if ov.enabled:
+            threading.Thread(target=pump_level, daemon=True).start()
+
+    interactive = args.interactive or (args.voice and not args.voice_file) or not (args.task or args.voice_file)
     if interactive:
         def read_stdin():
             for line in sys.stdin:
@@ -114,7 +161,12 @@ def main(argv=None):
 
     task = " ".join(args.task) or None
     try:
-        st = agent.run_task(task, interactive=interactive)
+        keep_alive = lambda: False
+        if args.voice_file and mic:
+            # keep going until the recording has played and every utterance is transcribed
+            keep_alive = lambda: (not mic.finished.is_set()) or (voice is not None and voice.busy) \
+                or not inbox.empty()
+        st = agent.run_task(task, interactive=interactive, keep_alive=keep_alive)
         lat = st.first_action_latency
         print(f"\n— {st.t_end - st.t_start:.1f}s · {st.model_calls} model calls · {st.actions} actions · "
               f"first-action latency median {sorted(lat)[len(lat)//2] if lat else float('nan'):.2f}s · "
@@ -122,9 +174,17 @@ def main(argv=None):
     except KeyboardInterrupt:
         pass
     finally:
+        if ov.enabled:
+            time.sleep(1.5)                   # let the final "done"/"stopped" state show
         stream.stop(); ex.stop_listeners(); ov.close()
         if mic:
             mic.stop()
+        if voice:
+            voice.stop()
+            voice.join(10)              # never let Python exit while Whisper is mid-transcription
+            transcriber = voice = None  # free the models on this thread
+        if transcript.path:
+            print(f"📝 transcript: {transcript.path}")
 
 
 if __name__ == "__main__":

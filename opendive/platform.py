@@ -43,9 +43,10 @@ def mod_key() -> str:
 
 
 def overlay_default() -> bool:
-    # Tk overlay windows can take keyboard focus on Windows/macOS, which would send the
-    # agent's typing into the overlay. Opt-in there (--overlay) until a native overlay exists.
-    return SYSTEM == "linux"
+    # The Qt HUD never takes focus on any OS. The Tk fallback can take keyboard focus on
+    # Windows/macOS (the agent's typing would land in it), so without Qt it's Linux-only.
+    import importlib.util
+    return SYSTEM == "linux" or importlib.util.find_spec("PySide6") is not None
 
 
 def check_environment() -> list[str]:

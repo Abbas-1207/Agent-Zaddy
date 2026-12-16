@@ -87,7 +87,7 @@ def confirm(executor, overlay, reason: str, seconds: float = 3.0, log=print) -> 
 
     msg = f"⚠ About to: {reason}  —  Esc to cancel ({seconds:.0f}s)"
     log(msg)
-    overlay.banner(msg, ttl=seconds)
+    overlay.confirm(f"{reason}", seconds)
     with keyboard.Listener(on_press=on_press):
         end = time.monotonic() + seconds
         while time.monotonic() < end:

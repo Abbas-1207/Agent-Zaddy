@@ -9,6 +9,11 @@ and typing while the model is still writing its answer. Move your mouse and it b
 press <kbd>Esc</kbd> <kbd>Esc</kbd> and it stops. It runs on open-weight models through
 OpenRouter's free tier, or on Claude through a locally installed Claude Code CLI.
 
+<p align="center"><img src="docs/hud.png" width="620" alt="OpenDive's floating HUD: listening with a live caption, thinking, working, a confirmation countdown, done"></p>
+
+<p align="center"><sub>The HUD floats at the bottom of the screen: your live caption, what the agent is doing,
+a cancellable countdown before consequential actions, and a Stop button. It never takes keyboard focus.</sub></p>
+
 A real run on a sandbox display, using Claude Haiku via the Claude Code CLI. An `xmessage` dialog
 offered Cancel / Later / Install update, and its exit code confirmed "Install update" was clicked.
 The model flagged the click as consequential, so OpenDive paused for a cancellable countdown first.
@@ -41,11 +46,12 @@ benchmarked and improved on any model.
 | Skydive (from OpenAI's launch post and coverage) | OpenDive |
 |---|---|
 | **A live video feed** of the desktop replaces "take screenshot → send → act → take screenshot". The model sees the screen while actions run, and the passage of time. | `capture.py` grabs the screen continuously, keeps every frame that **changed** (exact byte comparison), and each look sends the **sequence of frames since the last look** with relative timestamps. A look always takes a fresh frame. |
-| **Speech goes in as audio tokens**, and it starts on step 1 while you're still talking. | `audio.py` cuts speech at short pauses, so the first clause is sent while you keep talking. The raw WAV goes to an audio-capable open model (NVIDIA Nemotron-3 Nano Omni). No separate speech-to-text step. |
+| **Speech goes in as audio tokens**, and it starts on step 1 while you're still talking. | `audio.py` cuts speech at short pauses, so the first clause is sent while you keep talking. With an audio-capable model (NVIDIA Nemotron-3 Nano Omni) the raw WAV goes straight in. With any other model, `transcribe.py` runs local faster-whisper: live captions while you talk, a final transcript at each pause. |
+| Shows what you said and keeps a **transcript and text summary** of the session, never screen images or audio. | Every session writes a Markdown transcript (what you typed or said, what OpenDive did and replied) to `~/.opendive/transcripts/`. Screens and audio are never saved unless you pass `--trace`. |
 | **17–26× faster** reaction time from a rebuilt real-time inference stack. | **Streamed action execution.** The model writes one JSON action per line, and each runs as soon as its line finishes streaming. The model plans *chunks* (fill a whole form in one reply) and only asks for a new look when the next step depends on an unseen screen. New input cancels the request in flight. |
 | — | **Settle-aware waiting.** A `wait` ends as soon as the screen stops changing instead of sleeping blind. After every chunk, the agent waits until the result of its *last* action has painted. |
 | Default / Fastest speed tiers. | `--speed default` / `--speed fastest` (smaller frames, fewer per look, instant cursor). |
-| Overlays, circles and on-screen text replies. | `overlay.py`: highlight boxes on click targets, `point` and `say` actions, confirmation banners. |
+| A floating control with on-screen overlays, circles and text replies. | `overlay_qt.py`: a translucent HUD pill (state orb, mic waveform, live caption, current action, Stop button), rings that ripple around click targets, a red countdown for confirmations. It never takes focus and the rings are click-through. `overlay.py` is a Tk fallback. |
 | **User input always wins.** Moving the mouse overrides; Esc twice stops. | Listeners separate your input from injected input. Your input pauses the agent until you've been idle for 1.5 s; <kbd>Esc</kbd><kbd>Esc</kbd> stops the task. |
 | Real-time safeguards (a fast probe, then a reasoning reviewer). Pauses for review before sending messages or permanently deleting. | `guard.py`: zero-latency rules on every action (destructive-command blocklist, consequential keywords, the model's own `confirm` flag), then an optional LLM reviewer for flagged actions only, then a 3-second countdown that <kbd>Esc</kbd> cancels. Only the user gives instructions; on-screen text is data. |
 
@@ -217,7 +223,7 @@ code is the top item on the roadmap.
 | keyboard | XTest, any character (spare-keycode remap) | SendInput Unicode | CGEvent Unicode |
 | you take over / <kbd>Esc</kbd><kbd>Esc</kbd> | ✓ | ✓ | ✓ (needs Input Monitoring) |
 | voice | sounddevice or arecord | sounddevice | sounddevice |
-| overlay | on by default | opt-in `--overlay` (experimental) | opt-in `--overlay` (experimental) |
+| HUD (Qt) | ✓ | ✓ (not yet tried on real hardware) | ✓ (not yet tried on real hardware) |
 | shortcuts the model is told to use | ctrl, super | ctrl, win | **cmd**, cmd+space |
 | CI | unit + smoke + full e2e (Xvfb) | unit + smoke | unit + smoke |
 | benchmarks (`bench/run.py`) | ✓ (Xephyr sandbox) | – | – |
@@ -243,7 +249,7 @@ Linux needs an X11 session.
 ```bash
 git clone https://github.com/ReallyFloppyPenguin/OpenDive && cd OpenDive
 uv venv --python 3.12 --managed-python .venv     # uv's Python ships Tk (overlays, tests)
-uv pip install -p .venv -e ".[voice]"            # drop [voice] if you won't use the microphone
+uv pip install -p .venv -e ".[all]"              # = [voice] (mic + local Whisper) + [ui] (the Qt HUD)
 ```
 
 The commands below use `.venv/bin/…`; on Windows that's `.venv\Scripts\…`
@@ -270,7 +276,7 @@ Then on your desktop:
 
 ```bash
 .venv/bin/opendive -i                              # type requests
-.venv/bin/opendive --voice                         # speak them (Nemotron Omni hears the audio directly)
+.venv/bin/opendive --voice                         # speak them (local Whisper, or Omni hears the audio directly)
 .venv/bin/opendive --speed fastest "open a terminal and run uptime"
 ```
 
@@ -281,10 +287,15 @@ Then on your desktop:
 | `--mode dive\|classic` | the Skydive-style agent, or the screenshot-per-action baseline |
 | `--speed default\|fastest` | trade frame size and settling time for speed |
 | `--voice` | always-on microphone |
+| `--voice-file X.wav` | feed a recording instead of the mic (tests, demos) |
+| `--transcribe auto\|local\|remote\|off` | speech-to-text: local faster-whisper, an OpenRouter audio model, or none (raw audio to an audio model) |
+| `--whisper-model` / `--caption-model` | Whisper sizes for the final transcript (default `base`) and live captions (default `tiny`) |
+| `--language` | spoken language (default: auto-detect) |
+| `--transcript PATH` / `--no-transcript` | where the session transcript goes, or don't write one |
 | `--guard-model` | second-stage safety reviewer (`''` to disable; rules and countdown still apply) |
 | `--confirm-seconds` | length of the cancellable pause before consequential actions |
 | `--trace DIR` | save every look (frame) and the actions taken |
-| `--overlay` / `--no-overlay` | on-screen highlights (default on for Linux only) |
+| `--overlay` / `--no-overlay` | the HUD and click rings (default on; without PySide6 the Tk fallback is Linux-only) |
 | `--display :N` | Linux: control another X display (sandbox) |
 
 ## Run the tests and benchmarks
@@ -340,8 +351,11 @@ opendive/agent.py     dive / classic loop, prompt, history, interruption, settle
 opendive/actions.py   mouse, XTest keyboard (Linux), user override, Esc Esc
 opendive/platform.py  per-OS keyboard backend, desktop description, shortcuts, permission checks
 opendive/guard.py     blocklist, consequential-action rules, LLM reviewer, countdown
-opendive/overlay.py   Tk overlay process: target boxes, captions, banners
-opendive/audio.py     microphone (sounddevice / arecord) + VAD utterance segmentation
+opendive/overlay_qt.py the HUD (PySide6): state, waveform, captions, Stop, click rings
+opendive/overlay.py   HUD client + Tk fallback HUD
+opendive/audio.py     microphone (sounddevice / arecord / WAV file) + VAD segmentation, partials
+opendive/transcribe.py local faster-whisper / remote ASR, caption + final pipeline
+opendive/transcript.py the Markdown session transcript
 opendive/cli.py       the `opendive` command
 bench/run.py          desktop / browser / real-site benchmark, dive vs classic
 bench/report.py       result JSON → markdown tables
@@ -355,16 +369,21 @@ tests/                unit tests, per-OS smoke test, sandbox end-to-end test
 - Linux needs X11 (or XWayland apps); native Wayland needs a portal-based capture and input path.
 - The benchmark suites run on Linux only (they use a Xephyr sandbox). Windows and macOS are covered by
   CI unit and smoke tests, but haven't been benchmarked with a live model yet.
-- The overlay uses Tk windows, which can take keyboard focus on Windows/macOS, so it's opt-in there.
+- The Qt HUD has been checked on Linux (X11, with and without a compositor) and renders headless in tests;
+  it hasn't been tried on real Windows/macOS desktops yet. Without a compositor (plain X11) it falls back
+  to shape masks: still rounded, but no soft shadow.
 - No native video model yet. Frames are sampled, so very fast animations can be missed between looks.
-- Voice input has only been exercised offline (VAD/segmentation). Live tests against Nemotron Omni ran into free-tier rate limits.
+- Voice was tested end to end with synthesized speech (piper TTS → `--voice-file`): a two-part spoken request
+  ("There is a dialog on the screen." … "Press the button that says later.") was transcribed by local Whisper
+  and carried out. On a busy CPU (load average 6–10 from other work) the final transcript took 5–12 s after the pause with `base`;
+  that hasn't been measured on an idle machine yet. Use `--whisper-model tiny.en` on slow hardware. Live tests against Nemotron Omni
+  (audio in, no transcription) ran into free-tier rate limits.
 - Open-weight results are from an earlier harness version: re-run `bench/run.py` with an OpenRouter model on the final code.
 - Open-weight free endpoints are often rate-limited upstream; `--fallbacks` helps.
 - Next steps:
   - accessibility-tree (AT-SPI) hints to complement pixels
   - a persistent warm session per open model (like the Claude CLI backend)
   - native Wayland support
-  - native (non-Tk) overlays on Windows and macOS
   - a larger task suite
 
 ## Disclaimer
