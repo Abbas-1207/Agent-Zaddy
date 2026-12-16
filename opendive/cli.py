@@ -43,6 +43,9 @@ def main(argv=None):
     p.add_argument("--trace", default=None, help="directory to save per-step frames + actions")
     p.add_argument("-i", "--interactive", action="store_true", help="keep running; read more instructions from stdin")
     args = p.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):      # Windows consoles default to cp1252: ✅ ⚠ 💬 would crash
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
 
     if args.display:
         os.environ["DISPLAY"] = args.display
