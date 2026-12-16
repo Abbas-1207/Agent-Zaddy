@@ -20,19 +20,22 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install
-        run: python -m pip install -e ".[dev]"
+        run: python -m pip install -e ".[dev,ui]"
       - name: Unit tests (parser, guard, frame sampling, VAD, platform)
         run: python -m pytest -q tests/test_units.py tests/test_platform.py
 
       - name: Linux display (Xvfb)
         if: runner.os == 'Linux'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xauth python3-tk
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xauth python3-tk libegl1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-render-util0 libxcb-image0 libxcb-xinerama0
       - name: Smoke test (Linux) - real capture, mouse, keyboard
         if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 1280x800x24" python tests/smoke_platform.py
       - name: End-to-end harness (Linux) - streaming, guard, user override, Esc Esc
         if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 1024x700x24" python tests/e2e_sandbox.py
+      - name: End-to-end harness (Linux) with the Tk fallback HUD
+        if: runner.os == 'Linux'
+        run: OPENDIVE_HUD=tk xvfb-run -a -s "-screen 0 1024x700x24" python tests/e2e_sandbox.py
 
       - name: Smoke test (Windows / macOS) - real capture, mouse, keyboard
         if: runner.os != 'Linux'

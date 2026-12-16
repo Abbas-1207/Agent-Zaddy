@@ -42,7 +42,9 @@ class Overlay:
         env = {**os.environ, "DISPLAY": display} if display else None
         # Prefer the Qt HUD (anti-aliased, translucent, never takes focus); Tk is the fallback.
         import importlib.util
-        module = "opendive.overlay_qt" if importlib.util.find_spec("PySide6") else "opendive.overlay"
+        want = os.environ.get("OPENDIVE_HUD", "auto")           # auto | qt | tk
+        use_qt = want == "qt" or (want == "auto" and importlib.util.find_spec("PySide6") is not None)
+        module = "opendive.overlay_qt" if use_qt else "opendive.overlay"
         self.kind = "qt" if module.endswith("_qt") else "tk"
         try:
             self.proc = subprocess.Popen([sys.executable, "-m", module], stdin=subprocess.PIPE,
@@ -310,38 +312,24 @@ def _serve():  # pragma: no cover - GUI
             cv.itemconfig(main, text=fit(f_main, S["agent"] or label), fill="#f2f4f8")
             cv.itemconfig(sub, text=label if S["agent"] else "Type or speak a request", fill="#9aa3b5")
 
-    # ---------------- rings (click-through) ----------------
+    # ---------------- target marks ----------------
+    # Tk can't make a window click-through before it is mapped, so a ring drawn over the
+    # target could catch the click or keystrokes for a moment. Instead the Tk HUD frames the
+    # target with four thin bars that never cover its centre.
     def ring(x, y, color):
-        size = 96
-        win = tk.Toplevel(root)
-        shaper.prepare(win, transparent_bg=True)
-        bg = KEY if shaper.ws != "x11" else color
-        win.configure(bg=bg)
-        win.geometry(f"{size}x{size}+{int(x - size / 2)}+{int(y - size / 2)}")
-        c = tk.Canvas(win, width=size, height=size, bg=bg, highlightthickness=0, bd=0)
-        c.pack()
-        win.deiconify()
-        start = time.monotonic()
-        dur = 0.55
-
-        def frame():
-            t = (time.monotonic() - start) / dur
-            if t >= 1 or not win.winfo_exists():
-                win.destroy()
-                return
-            r = 10 + 34 * (1 - (1 - t) ** 3)
-            wdt = max(2, 6 * (1 - t))
-            c.delete("all")
-            col = _mix(color, "#ffffff", 0.15 * (1 - t)) if shaper.ws == "x11" else color
-            c.create_oval(size / 2 - r, size / 2 - r, size / 2 + r, size / 2 + r, outline=col, width=wdt)
-            c.create_oval(size / 2 - 4, size / 2 - 4, size / 2 + 4, size / 2 + 4, fill=col, outline="")
-            if shaper.xd is not None:
-                shaper.after_map(win, lambda px_, py_: abs(math.hypot(px_ - size / 2, py_ - size / 2) - r) <= wdt / 2 + 0.5
-                                 or math.hypot(px_ - size / 2, py_ - size / 2) <= 4, click_through=True)
-            win.after(33, frame)
-
-        shaper.after_map(win, None, click_through=True)
-        frame()
+        half, th = 22, 3
+        bars = [(x - half, y - half, 2 * half, th), (x - half, y + half - th, 2 * half, th),
+                (x - half, y - half, th, 2 * half), (x + half - th, y - half, th, 2 * half)]
+        wins = []
+        for bx, by, bw, bh in bars:
+            w = tk.Toplevel(root)
+            shaper.prepare(w, transparent_bg=False)
+            w.configure(bg=color)
+            w.geometry(f"{int(bw)}x{int(bh)}+{int(bx)}+{int(by)}")
+            w.deiconify()
+            shaper.after_map(w, None, click_through=True)
+            wins.append(w)
+        root.after(700, lambda: [w.destroy() for w in wins])
 
     # ---------------- animation ----------------
     def tick():
