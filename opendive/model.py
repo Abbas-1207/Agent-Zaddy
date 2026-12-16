@@ -152,7 +152,8 @@ class ClaudeCodeClient:
     def __init__(self, model: str = "haiku", cwd: str | None = None, **_):
         import shutil
         import tempfile
-        if not shutil.which("claude"):
+        self.exe = shutil.which("claude")       # full path: claude.exe / claude.cmd on Windows
+        if not self.exe:
             raise ModelError("claude CLI not found on PATH")
         self.model = f"claude-code:{model}"
         self.cli_model = model
@@ -170,12 +171,13 @@ class ClaudeCodeClient:
         import subprocess
         import threading
         self.close()
-        cmd = ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json",
+        cmd = [self.exe, "-p", "--input-format", "stream-json", "--output-format", "stream-json",
                "--include-partial-messages", "--verbose", "--model", self.cli_model, "--tools", "",
                "--strict-mcp-config", "--no-session-persistence", "--setting-sources", "",
                "--system-prompt", system]
         self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     stderr=subprocess.DEVNULL, text=True, cwd=self.cwd, bufsize=1)
+                                     stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
+                                     cwd=self.cwd, bufsize=1)
         self._system = system
         self._events = queue.Queue()
         self._busy = False
@@ -270,11 +272,12 @@ class ClaudeCodeClient:
         system = messages[0]["content"] if messages[0]["role"] == "system" else ""
         user = messages[-1]["content"]
         text = user if isinstance(user, str) else " ".join(p.get("text", "") for p in user if p["type"] == "text")
-        cmd = ["claude", "-p", "--model", self.cli_model, "--tools", "", "--strict-mcp-config",
+        cmd = [self.exe, "-p", "--model", self.cli_model, "--tools", "", "--strict-mcp-config",
                "--no-session-persistence", "--setting-sources", ""]
         if system:
             cmd += ["--system-prompt", system]
-        r = subprocess.run(cmd, input=text, capture_output=True, text=True, timeout=120, cwd=self.cwd)
+        r = subprocess.run(cmd, input=text, capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=120, cwd=self.cwd)
         if r.returncode != 0:
             raise ModelError(f"claude CLI failed: {r.stderr[:300]}")
         return r.stdout.strip()

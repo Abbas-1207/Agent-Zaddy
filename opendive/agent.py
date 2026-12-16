@@ -25,7 +25,8 @@ from .actions import Executor, Stopped
 from .capture import ScreenStream
 from .model import iter_actions
 
-SYSTEM = """You are OpenDive, a real-time agent operating the user's Linux desktop ({desktop}) with mouse and keyboard.
+SYSTEM = """You are OpenDive, a real-time agent operating the user's computer ({desktop}) with mouse and keyboard.
+{shortcuts}
 Each turn you get the newest screen frames (oldest→newest, timestamps relative to now) plus anything new the user said.
 
 Reply ONLY with JSON objects, one per line. No prose, no code fences. Actions:
@@ -45,9 +46,9 @@ Rules:
   Aim at the centre of the element.
 - {chunking}
 - Prefer keyboard shortcuts when they are reliable.
-- Browsers: to open a URL press ctrl+l (do NOT click the address bar: it can leave the old text in place), then type
+- Browsers: to open a URL press {mod}+l (do NOT click the address bar: it can leave the old text in place), then type
   the URL ending in "\n". To search Google, open google.com/search?q=your+words directly.
-- To REPLACE the contents of a field (spinbox, text box), click it, press ctrl+a, then type: typing alone appends.
+- To REPLACE the contents of a field (spinbox, text box), click it, press {mod}+a, then type: typing alone appends.
 - In lists, prefer clicking an item then typing its first letters, or use the frames to check it is selected before moving on.
 - Add "confirm":"what and why" ONLY to an action that sends a message/email, posts publicly, pays, buys,
   or permanently deletes. Never add it to ordinary clicks, typing, navigation or form filling.
@@ -78,7 +79,7 @@ class Settings:
     max_steps: int = 40
     history_turns: int = 10
     confirm_seconds: float = 3.0
-    desktop: str = "Cinnamon on X11"
+    desktop: str = ""             # empty → detected (platform.desktop_description)
     coords: str = "norm1000"      # norm1000 (most VLMs are trained on this) | pixel
 
 
@@ -127,7 +128,11 @@ class Agent:
         coord_rule = ("Coordinates are NORMALIZED 0-1000 on both axes of the NEWEST frame: (0,0) top-left, "
                       "(1000,1000) bottom-right." if settings.coords == "norm1000" else
                       f"Coordinates are PIXELS in the NEWEST frame, which is {w}x{h}: (0,0) top-left, ({w - 1},{h - 1}) bottom-right.")
-        self.system = SYSTEM.format(desktop=settings.desktop, coord_rule=coord_rule,
+        from . import platform as plat
+        self.system = SYSTEM.format(desktop=settings.desktop or plat.desktop_description(),
+                                    shortcuts=plat.shortcut_hint() if not settings.desktop else "",
+                                    mod=plat.mod_key() if not settings.desktop else "ctrl",
+                                    coord_rule=coord_rule,
                                     chunking=CHUNK_DIVE if settings.mode == "dive" else CHUNK_CLASSIC,
                                     heard=HEARD if audio_native else "")
 

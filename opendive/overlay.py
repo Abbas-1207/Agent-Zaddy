@@ -29,7 +29,7 @@ class Overlay:
             env = {**os.environ, "DISPLAY": display}
         try:
             self.proc = subprocess.Popen([sys.executable, "-m", "opendive.overlay"],
-                                         stdin=subprocess.PIPE, text=True, env=env,
+                                         stdin=subprocess.PIPE, text=True, encoding="utf-8", env=env,
                                          stderr=subprocess.DEVNULL)
         except Exception:
             self.proc = None
@@ -112,6 +112,8 @@ def _serve():  # pragma: no cover - GUI
             root.after(ttl, lambda: t.destroy() if t.winfo_exists() else None)
 
     def reader():
+        if hasattr(sys.stdin, "reconfigure"):
+            sys.stdin.reconfigure(encoding="utf-8")
         for line in sys.stdin:
             try:
                 cmd = json.loads(line)

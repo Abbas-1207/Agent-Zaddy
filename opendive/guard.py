@@ -23,6 +23,12 @@ BLOCK_PATTERNS = [
     r":\(\)\s*\{\s*:\|:&\s*\};:", r"\bmkfs(\.\w+)?\b", r"\bdd\s+if=.*\bof=/dev/(sd|nvme|mmcblk)",
     r"(curl|wget)[^|\n]*\|\s*(sudo\s+)?(ba|z)?sh\b", r"chmod\s+-R\s+777\s+/(\s|$)",
     r">\s*/dev/(sd|nvme)", r"\bshutdown\b|\breboot\b|\bpoweroff\b",
+    # Windows
+    r"\bformat\s+[a-z]:", r"\b(del|erase)\s+(/[a-z]\s+)*[a-z]:\\(\s|\*|$)", r"\b(rd|rmdir)\s+/s\b.*[a-z]:\\\s*$",
+    r"remove-item\b.*-recurse\b.*[a-z]:\\(\s|\*|$)", r"\bvssadmin\s+delete\s+shadows", r"\bbcdedit\b", r"\bcipher\s+/w",
+    r"\breg\s+delete\s+hk(lm|ey_local_machine)", r"\b(iwr|invoke-webrequest|irm|invoke-restmethod)\b[^|\n]*\|\s*iex\b",
+    # macOS
+    r"\bdiskutil\s+(erase|zerodisk|secureerase|partitiondisk)", r"\bcsrutil\s+disable", r"\bsudo\s+rm\s+-[a-z]*r",
 ]
 CONSEQUENTIAL = re.compile(
     r"\b(send|sent|post|publish|tweet|reply|submit|pay|payment|purchase|buy|order|checkout|transfer|"

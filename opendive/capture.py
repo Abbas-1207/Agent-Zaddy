@@ -94,9 +94,11 @@ class ScreenStream:
                     self._prev_small = small.copy()
                 if changed or forced or t0 - last_forced > 2.0:
                     img = Image.frombytes("RGB", raw.size, bgra, "raw", "BGRX")
-                    if self.scale > 1.0:
-                        img = img.resize((round(self.screen_w / self.scale),
-                                          round(self.screen_h / self.scale)), Image.BILINEAR)
+                    # Resize to the model's size in *logical* units: on macOS Retina the grab is
+                    # 2x the point coordinates the mouse uses, so always map from logical size.
+                    target = (round(self.screen_w / self.scale), round(self.screen_h / self.scale))
+                    if img.size != target:
+                        img = img.resize(target, Image.BILINEAR)
                     with self._lock:
                         self.frames.append(Frame(t0, img))
                     self._prev = bgra

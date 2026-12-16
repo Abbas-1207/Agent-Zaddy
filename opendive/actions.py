@@ -1,4 +1,5 @@
-"""Action executor (X11, via pynput/XTest) plus user-override detection.
+"""Action executor (mouse via pynput on every OS; keyboard via XTest on Linux and
+pynput on Windows/macOS, see platform.py) plus user-override detection.
 
 Skydive rules reproduced here:
   * "Skydive will always prioritize user inputs over agent inputs": any real
@@ -45,8 +46,12 @@ class XTestKeyboard:
         self.X, self.XK, self.xtest = X, XK, xtest
         self.d = display.Display()
         info = self.d.display.info
-        self.min_kc, self.max_kc = info.min_keycode, info.max_keycode
+        # Keycodes < 9 aren't real keys under evdev; toolkits (Tk, …) ignore events on them.
+        self.min_kc, self.max_kc = max(9, info.min_keycode), info.max_keycode
+        self._borrowed: set[int] = set()
         self._load_map()
+        import atexit
+        atexit.register(self.close)
         self.shift_kc = self.d.keysym_to_keycode(XK.string_to_keysym("Shift_L"))
 
     def _load_map(self):
@@ -71,6 +76,7 @@ class XTestKeyboard:
         kc = self.spares[self._next_spare % len(self.spares)]
         self._next_spare += 1
         self.d.change_keyboard_mapping(kc, [(keysym, keysym)])
+        self._borrowed.add(kc)
         self.d.sync()
         time.sleep(0.05)  # let clients process MappingNotify before the key arrives
         self.map = {k: v for k, v in self.map.items() if v[0] != kc}
@@ -78,10 +84,14 @@ class XTestKeyboard:
         return kc, False
 
     def close(self):
-        """Unmap any keycodes we borrowed."""
-        for kc in self.spares[:self._next_spare]:
-            self.d.change_keyboard_mapping(kc, [(0, 0)])
-        self.d.sync()
+        """Unmap the keycodes we borrowed, leaving the keyboard mapping as we found it."""
+        try:
+            for kc in self._borrowed:
+                self.d.change_keyboard_mapping(kc, [(0, 0)])
+            self._borrowed.clear()
+            self.d.sync()
+        except Exception:
+            pass
 
     def _fake(self, kc: int, down: bool):
         self.xtest.fake_input(self.d, self.X.KeyPress if down else self.X.KeyRelease, kc)
@@ -126,7 +136,8 @@ class Executor:
         self.cursor_speed = cursor_speed
         self.type_delay = type_delay
         self.m = mouse.Controller()
-        self.kb = XTestKeyboard()
+        from .platform import make_keyboard
+        self.kb = make_keyboard()
         self._injecting_until = 0.0
         self._last_injected_pos = None
         self.paused = threading.Event()       # set while the user is driving
@@ -165,6 +176,8 @@ class Executor:
     def stop_listeners(self):
         for l in self._listeners:
             l.stop()
+        if hasattr(self.kb, "close"):
+            self.kb.close()
 
     def wait_user_idle(self, idle: float = 1.5):
         """Block while the user is driving; return once they've been idle `idle` s."""

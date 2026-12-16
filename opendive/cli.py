@@ -34,16 +34,23 @@ def main(argv=None):
     p.add_argument("--fallbacks", default="google/gemma-4-26b-a4b-it:free,nvidia/nemotron-3.5-super-vl:free",
                    help="models OpenRouter routes to if the main one is rate-limited")
     p.add_argument("--reasoning", default="none", help="none | low | medium | high (provider support varies)")
-    p.add_argument("--display", default=None, help="X display to control, e.g. :2 for a Xephyr sandbox")
+    p.add_argument("--display", default=None, help="Linux only: X display to control, e.g. :2 for a Xephyr sandbox")
     p.add_argument("--max-steps", type=int, default=40)
     p.add_argument("--confirm-seconds", type=float, default=3.0)
-    p.add_argument("--no-overlay", action="store_true")
+    p.add_argument("--overlay", dest="overlay", action="store_true", default=None,
+                   help="on-screen highlights and captions (default: on for Linux, off on Windows/macOS)")
+    p.add_argument("--no-overlay", dest="overlay", action="store_false")
     p.add_argument("--trace", default=None, help="directory to save per-step frames + actions")
     p.add_argument("-i", "--interactive", action="store_true", help="keep running; read more instructions from stdin")
     args = p.parse_args(argv)
 
     if args.display:
         os.environ["DISPLAY"] = args.display
+    from . import platform as plat
+    for w in plat.check_environment():
+        print(f"⚠ {w}")
+    if args.overlay is None:
+        args.overlay = plat.overlay_default()
     # Import after DISPLAY is set: pynput binds to the display at import time.
     from .actions import Executor
     from .agent import Agent, Settings
@@ -78,7 +85,7 @@ def main(argv=None):
                           display=args.display).start()
     ex = Executor(stream.to_screen, cursor_speed=sp["cursor"])
     ex.start_listeners()
-    ov = Overlay(not args.no_overlay, display=args.display)
+    ov = Overlay(args.overlay, display=args.display)
     inbox: queue.Queue = queue.Queue()
     settings = Settings(mode=args.mode, frames=sp["frames"], jpeg_quality=sp["jpeg"],
                         settle_quiet=sp["quiet"], max_steps=args.max_steps,

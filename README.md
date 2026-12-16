@@ -1,6 +1,8 @@
 # OpenDive
 
-**An open-source, real-time "tell your computer what to do" agent for Linux, modelled on OpenAI's Skydive.**
+[![ci](https://github.com/ReallyFloppyPenguin/OpenDive/actions/workflows/ci.yml/badge.svg)](https://github.com/ReallyFloppyPenguin/OpenDive/actions/workflows/ci.yml)
+
+**An open-source, real-time "tell your computer what to do" agent for Linux, Windows and macOS, modelled on OpenAI's Skydive.**
 
 Type or speak a request. OpenDive watches your screen continuously and starts clicking
 and typing while the model is still writing its answer. Move your mouse and it backs off;
@@ -97,7 +99,7 @@ mouse and keyboard, like Skydive.
 
 ### Results
 
-Final code, 16 Dec 2026, one run per task, max 20 steps, `--speed default`. Times are wall-clock
+16 Dec 2026, Linux (X11), one run per task per model, max 20 steps, `--speed default`. Times are wall-clock
 from instruction to `done`, and include a deliberate 3-second confirmation pause wherever the
 guard fires (e.g. on Send, Submit and Book). Real-website numbers depend on network and page
 weight, so expect ±30% between runs.
@@ -110,6 +112,12 @@ weight, so expect ±30% between runs.
 | claude-code:haiku | browser (local pages) | **classic** | 4/4 | 13.8 s | 38 | 0.81 s |
 | claude-code:haiku | real websites | **dive** | 5/5 | 8.8 s | 18 | 0.92 s |
 | claude-code:haiku | real websites | **classic** | 5/5 | 9.6 s | 28 | 0.78 s |
+| claude-code:sonnet | desktop | **dive** | 4/4 | 5.8 s | 9 | 1.38 s |
+| claude-code:sonnet | desktop | **classic** | 4/4 | 10.3 s | 23 | 0.94 s |
+| claude-code:sonnet | browser (local pages) | **dive** | 4/4 | 9.6 s | 15 | 1.31 s |
+| claude-code:sonnet | browser (local pages) | **classic** | 4/4 | 13.8 s | 30 | 0.97 s |
+| claude-code:sonnet | real websites | **dive** | 5/5 | 10.9 s | 23 | 1.11 s |
+| claude-code:sonnet | real websites | **classic** | 5/5 | 10.7 s | 29 | 1.11 s |
 
 <details><summary>Per-task results</summary>
 
@@ -141,14 +149,44 @@ weight, so expect ±30% between runs.
 | claude-code:haiku | wikipedia | classic | ✓ | 7.8 | 5 | 4 | 4.8 / 0.8 / 2.1 s |
 | claude-code:haiku | hn | dive | ✓ | 7.3 | 3 | 5 | 3.8 / 2.4 / 1.0 s |
 | claude-code:haiku | hn | classic | ✓ | 14.1 | 9 | 8 | 7.9 / 2.5 / 3.5 s |
+| claude-code:sonnet | note | dive | ✓ | 6.6 | 2 | 3 | 2.7 / 3.2 / 0.5 s |
+| claude-code:sonnet | note | classic | ✓ | 9.6 | 4 | 3 | 4.8 / 3.2 / 1.4 s |
+| claude-code:sonnet | form | dive | ✓ | 8.5 | 3 | 7 | 4.1 / 3.4 / 0.9 s |
+| claude-code:sonnet | form | classic | ✓ | 15.1 | 8 | 7 | 8.3 / 3.3 / 3.3 s |
+| claude-code:sonnet | grid | dive | ✓ | 2.5 | 1 | 3 | 2.3 / 0.2 / 0.0 s |
+| claude-code:sonnet | grid | classic | ✓ | 6.2 | 4 | 3 | 4.5 / 0.2 / 1.4 s |
+| claude-code:sonnet | list | dive | ✓ | 5.4 | 3 | 6 | 4.1 / 0.2 / 1.0 s |
+| claude-code:sonnet | list | classic | ✓ | 10.5 | 7 | 6 | 7.5 / 0.2 / 2.8 s |
+| claude-code:sonnet | shop | dive | ✓ | 13.0 | 6 | 14 | 7.6 / 3.3 / 1.9 s |
+| claude-code:sonnet | shop | classic | ✓ | 17.9 | 10 | 9 | 10.0 / 0.1 / 7.7 s |
+| claude-code:sonnet | wiki | dive | ✓ | 12.1 | 4 | 9 | 5.3 / 5.4 / 1.2 s |
+| claude-code:sonnet | wiki | classic | ✓ | 14.5 | 7 | 6 | 7.7 / 3.2 / 3.4 s |
+| claude-code:sonnet | booking | dive | ✓ | 9.9 | 3 | 10 | 5.6 / 3.3 / 0.9 s |
+| claude-code:sonnet | booking | classic | ✓ | 18.9 | 11 | 10 | 10.8 / 3.4 / 4.6 s |
+| claude-code:sonnet | kanban | dive | ✓ | 3.5 | 2 | 1 | 2.7 / 0.1 / 0.5 s |
+| claude-code:sonnet | kanban | classic | ✓ | 3.8 | 2 | 1 | 3.0 / 0.3 / 0.5 s |
+| claude-code:sonnet | google | dive | ✓ | 24.7 | 10 | 19 | 12.1 / 8.2 / 4.1 s |
+| claude-code:sonnet | google | classic | ✓ | 25.2 | 13 | 12 | 15.5 / 1.6 / 7.8 s |
+| claude-code:sonnet | github | dive | ✓ | 6.5 | 3 | 4 | 4.4 / 1.3 / 0.7 s |
+| claude-code:sonnet | github | classic | ✓ | 6.8 | 4 | 3 | 4.5 / 0.7 / 1.5 s |
+| claude-code:sonnet | gh-issues | dive | ✓ | 8.7 | 3 | 4 | 3.9 / 3.9 / 0.8 s |
+| claude-code:sonnet | gh-issues | classic | ✓ | 7.8 | 4 | 3 | 5.6 / 0.6 / 1.6 s |
+| claude-code:sonnet | wikipedia | dive | ✓ | 8.7 | 4 | 5 | 5.4 / 1.7 / 1.4 s |
+| claude-code:sonnet | wikipedia | classic | ✓ | 6.7 | 4 | 3 | 4.7 / 0.2 / 1.7 s |
+| claude-code:sonnet | hn | dive | ✓ | 5.8 | 3 | 4 | 3.8 / 1.2 / 0.7 s |
+| claude-code:sonnet | hn | classic | ✓ | 7.0 | 4 | 3 | 4.5 / 0.6 / 1.8 s |
 
 </details>
 
 
-**Reading it.** At equal success rates, dive needs **about half the model calls** (46 vs 89 on
-Haiku). It's **20% faster on the desktop suite and 29% faster on the local-browser suite**, and
-up to 2.7× faster on a single task (shop: 7.4 s vs 19.7 s), because one reply can fill a whole form
-and its actions run while the reply is still streaming. Short real-website
+**Reading it.** Both models solve all 13 tasks in both modes. At equal success rates, dive needs
+**about half the model calls** (Haiku 46 vs 89, Sonnet 47 vs 82) and is faster overall
+(Haiku 8.8 s vs 10.9 s mean, Sonnet 8.9 s vs 11.5 s). The gain is largest on multi-step UI work:
+- the desktop suite is 20% faster on Haiku and 44% faster on Sonnet
+- the local-browser suite is 29–30% faster
+- the best single task is 2.7× faster (shop: 7.4 s vs 19.7 s)
+
+That's because one reply can fill a whole form, and its actions run while the reply is still streaming. Short real-website
 tasks (2–4 actions) leave less to batch, so the two modes come out close. Classic's first-action
 latency is lower because it sends one frame per look, against dive's frame sequence.
 
@@ -170,16 +208,46 @@ settling, navigation, URL entry) help every model. Re-running the open-model sui
 code is the top item on the roadmap.
 
 
+## Platforms
+
+| | Linux (X11) | Windows 10/11 | macOS 12+ |
+|---|---|---|---|
+| screen capture | mss | mss (DPI-aware) | mss (Retina: frames mapped to points) |
+| mouse | pynput → XTest | pynput → SendInput | pynput → Quartz events |
+| keyboard | XTest, any character (spare-keycode remap) | SendInput Unicode | CGEvent Unicode |
+| you take over / <kbd>Esc</kbd><kbd>Esc</kbd> | ✓ | ✓ | ✓ (needs Input Monitoring) |
+| voice | sounddevice or arecord | sounddevice | sounddevice |
+| overlay | on by default | opt-in `--overlay` (experimental) | opt-in `--overlay` (experimental) |
+| shortcuts the model is told to use | ctrl, super | ctrl, win | **cmd**, cmd+space |
+| CI | unit + smoke + full e2e (Xvfb) | unit + smoke | unit + smoke |
+| benchmarks (`bench/run.py`) | ✓ (Xephyr sandbox) | – | – |
+
+The **smoke test** (`tests/smoke_platform.py`) runs on every OS in CI. It opens a real window,
+checks that the screen capture shows it at the coordinates the OS reports, then clicks into a
+text field, types mixed text (including non-ASCII on Windows/macOS), and replaces it with the native
+select-all shortcut. Unicode typing on Linux is verified in Chrome (`Hello, Wörld! — naïve ✓ 日本`
+arrives exactly).
+
+Wayland: OpenDive needs X11 (or apps running under XWayland). Native Wayland would need portal-based
+capture and input; it's on the roadmap.
+
+**macOS permissions.** Give your terminal (or the Python that runs OpenDive) these three permissions in
+System Settings → Privacy & Security: **Screen Recording** (to see), **Accessibility** (to click and type),
+and **Input Monitoring** (to notice when you take over). Restart the terminal afterwards.
+
 ## Quick start
 
-Requirements: Linux with X11 (Wayland isn't supported yet), Python ≥ 3.11,
-[uv](https://docs.astral.sh/uv/), and `arecord` for voice.
+Requirements: Python ≥ 3.11 and [uv](https://docs.astral.sh/uv/) (or plain pip).
+Linux needs an X11 session.
 
 ```bash
 git clone https://github.com/ReallyFloppyPenguin/OpenDive && cd OpenDive
-uv venv --python 3.12 --managed-python .venv     # uv's Python ships Tk, used for overlays
-uv pip install -p .venv -e .
+uv venv --python 3.12 --managed-python .venv     # uv's Python ships Tk (overlays, tests)
+uv pip install -p .venv -e ".[voice]"            # drop [voice] if you won't use the microphone
 ```
+
+The commands below use `.venv/bin/…`; on Windows that's `.venv\Scripts\…`
+(e.g. `.venv\Scripts\opendive.exe -i`).
 
 Pick a model backend:
 
@@ -190,7 +258,7 @@ export OPENROUTER_API_KEY=sk-or-...
 #    pass --model claude-code:haiku  (or claude-code:sonnet / claude-code:opus)
 ```
 
-Try it in a sandbox first:
+Try it in a sandbox first (Linux; on Windows/macOS start with a harmless request in a spare window):
 
 ```bash
 Xephyr :7 -screen 1024x700 -ac -br &              # a nested X server in a window
@@ -216,12 +284,14 @@ Then on your desktop:
 | `--guard-model` | second-stage safety reviewer (`''` to disable; rules and countdown still apply) |
 | `--confirm-seconds` | length of the cancellable pause before consequential actions |
 | `--trace DIR` | save every look (frame) and the actions taken |
-| `--display :N` | control another X display (sandbox) |
+| `--overlay` / `--no-overlay` | on-screen highlights (default on for Linux only) |
+| `--display :N` | Linux: control another X display (sandbox) |
 
 ## Run the tests and benchmarks
 
 ```bash
-.venv/bin/python -m pytest -q tests                        # stream parser, guard, frame sampling
+.venv/bin/python -m pytest -q tests                        # parser, guard, frame sampling, VAD, platform
+.venv/bin/python tests/smoke_platform.py                    # real capture + mouse + keyboard on this OS
 Xephyr :7 -screen 1024x700 -ac -br &
 DISPLAY=:7 .venv/bin/python tests/e2e_sandbox.py           # full harness, scripted model, no key needed
 uv pip install -p .venv playwright                         # browser suites use your installed Chrome
@@ -267,20 +337,25 @@ opendive/capture.py   continuous capture, exact change detection, fresh grabs, s
 opendive/model.py     OpenRouter streaming client (with fallbacks), Claude Code CLI backend,
                       incremental JSON-action parser, per-model coordinate convention
 opendive/agent.py     dive / classic loop, prompt, history, interruption, settle-aware waits
-opendive/actions.py   XTest keyboard, mouse, user override, Esc Esc
+opendive/actions.py   mouse, XTest keyboard (Linux), user override, Esc Esc
+opendive/platform.py  per-OS keyboard backend, desktop description, shortcuts, permission checks
 opendive/guard.py     blocklist, consequential-action rules, LLM reviewer, countdown
 opendive/overlay.py   Tk overlay process: target boxes, captions, banners
-opendive/audio.py     microphone + VAD utterance segmentation
+opendive/audio.py     microphone (sounddevice / arecord) + VAD utterance segmentation
 opendive/cli.py       the `opendive` command
 bench/run.py          desktop / browser / real-site benchmark, dive vs classic
 bench/report.py       result JSON → markdown tables
 bench/web/            the local browser task pages
-tests/                unit tests + the sandbox end-to-end test
+tests/                unit tests, per-OS smoke test, sandbox end-to-end test
+.github/workflows/    CI on Linux, Windows and macOS
 ```
 
 ## Limitations and roadmap
 
-- X11 only. Wayland needs a portal-based capture and input path.
+- Linux needs X11 (or XWayland apps); native Wayland needs a portal-based capture and input path.
+- The benchmark suites run on Linux only (they use a Xephyr sandbox). Windows and macOS are covered by
+  CI unit and smoke tests, but haven't been benchmarked with a live model yet.
+- The overlay uses Tk windows, which can take keyboard focus on Windows/macOS, so it's opt-in there.
 - No native video model yet. Frames are sampled, so very fast animations can be missed between looks.
 - Voice input has only been exercised offline (VAD/segmentation). Live tests against Nemotron Omni ran into free-tier rate limits.
 - Open-weight results are from an earlier harness version: re-run `bench/run.py` with an OpenRouter model on the final code.
@@ -288,7 +363,8 @@ tests/                unit tests + the sandbox end-to-end test
 - Next steps:
   - accessibility-tree (AT-SPI) hints to complement pixels
   - a persistent warm session per open model (like the Claude CLI backend)
-  - Wayland support
+  - native Wayland support
+  - native (non-Tk) overlays on Windows and macOS
   - a larger task suite
 
 ## Disclaimer
