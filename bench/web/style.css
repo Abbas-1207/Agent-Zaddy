@@ -1,0 +1,4 @@
+body{font-family:system-ui,sans-serif;margin:24px;background:#f6f7fb;color:#1d1f27}
+button{font-size:15px;padding:8px 16px;border-radius:6px;border:1px solid #888;background:#fff;cursor:pointer}
+input,select{font-size:15px;padding:6px 8px;border:1px solid #888;border-radius:5px}
+.card{background:#fff;border:1px solid #ccd;border-radius:8px;padding:12px;margin:8px 0}

@@ -1,0 +1,14 @@
+<!doctype html><html><head><meta charset=utf-8><title>Board</title><link rel=stylesheet href=style.css>
+<style>.col{display:inline-block;vertical-align:top;width:270px;min-height:380px;background:#e6e8f0;border-radius:8px;margin-right:16px;padding:8px}
+.item{background:#fff;border:1px solid #bbc;border-radius:6px;padding:14px;margin:8px 0;cursor:grab;user-select:none}</style></head><body>
+<h2>Sprint board</h2>
+<div class=col id=todo><h3>To do</h3><div class=item>Write tests</div><div class=item>Update docs</div><div class=item>Fix login bug</div></div><div class=col id=doing><h3>In progress</h3><div class=item>Refactor API</div></div><div class=col id=done><h3>Done</h3><div class=item>Set up CI</div></div>
+<script>
+let drag=null,ghost=null;
+document.addEventListener("mousedown",e=>{const it=e.target.closest(".item");if(!it)return;drag=it;ghost=it.cloneNode(true);ghost.style.cssText="position:fixed;opacity:.7;pointer-events:none;width:240px";document.body.appendChild(ghost);move(e)});
+function move(e){if(ghost){ghost.style.left=e.clientX-120+"px";ghost.style.top=e.clientY-20+"px"}}
+document.addEventListener("mousemove",move);
+document.addEventListener("mouseup",e=>{if(!drag)return;const col=document.elementFromPoint(e.clientX,e.clientY)?.closest(".col");if(col)col.appendChild(drag);ghost.remove();drag=ghost=null;
+ localStorage.setItem("board",JSON.stringify([...document.querySelectorAll(".col")].map(c=>[c.id,[...c.querySelectorAll(".item")].map(i=>i.textContent)])))});
+localStorage.removeItem("board");
+</script></body></html>

@@ -1,0 +1,175 @@
+"""Continuous screen stream.
+
+Skydive replaces the screenshot -> act -> screenshot loop with a live video feed.
+Hosted open models take discrete images, not a video socket, so this module
+approximates a feed: a background thread grabs the screen at `fps`, keeps a
+ring buffer of frames that actually changed, and lets the agent pull the
+*sequence* of frames seen since its last look (with timestamps). The model
+thereby sees motion and the passage of time (a page loading, a menu opening),
+and capture never waits on the model or on actions.
+"""
+from __future__ import annotations
+
+import base64
+import io
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass
+
+import mss
+import numpy as np
+from PIL import Image
+
+
+@dataclass
+class Frame:
+    t: float            # time.monotonic() when grabbed
+    img: Image.Image    # downscaled RGB image (what the model sees)
+
+    def jpeg_b64(self, quality: int = 70, scale: float = 1.0) -> str:
+        buf = io.BytesIO()
+        img = self.img if scale == 1.0 else self.img.resize(
+            (max(1, round(self.img.width * scale)), max(1, round(self.img.height * scale))), Image.BILINEAR)
+        img.save(buf, "JPEG", quality=quality)
+        return base64.b64encode(buf.getvalue()).decode()
+
+
+class ScreenStream:
+    def __init__(self, fps: float = 4.0, max_side: int = 1280, keep: int = 120,
+                 diff_threshold: float = 1.5, display: str | None = None):
+        self.fps = fps
+        self.max_side = max_side
+        self.diff_threshold = diff_threshold
+        self.display = display
+        self.frames: deque[Frame] = deque(maxlen=keep)
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._prev: bytes | None = None
+        self._prev_small: np.ndarray | None = None
+        self.last_significant_t = 0.0         # last change bigger than a caret/spinner
+        self.significant_frac = 0.002         # fraction of (subsampled) pixels that must change
+        self._want = threading.Event()        # someone needs a fresh frame right now
+        self.screen_w = self.screen_h = 0
+        self.scale = 1.0          # model px * scale = screen px
+        self.offset = (0, 0)
+        self._thread = threading.Thread(target=self._run, daemon=True, name="capture")
+        self._ready = threading.Event()
+
+    # -- lifecycle -------------------------------------------------------
+    def start(self) -> "ScreenStream":
+        self._thread.start()
+        if not self._ready.wait(5):
+            raise RuntimeError("screen capture did not start (is DISPLAY set?)")
+        return self
+
+    def stop(self):
+        self._stop.set()
+
+    # -- capture thread --------------------------------------------------
+    def _run(self):
+        kw = {"display": self.display.encode()} if self.display else {}
+        with mss.mss(**kw) as sct:
+            mon = sct.monitors[1] if len(sct.monitors) > 1 else sct.monitors[0]
+            self.screen_w, self.screen_h = mon["width"], mon["height"]
+            self.offset = (mon["left"], mon["top"])
+            self.scale = max(1.0, max(self.screen_w, self.screen_h) / self.max_side)
+            period = 1.0 / self.fps
+            last_forced = 0.0
+            while not self._stop.is_set():
+                t0 = time.monotonic()
+                forced = self._want.is_set()
+                self._want.clear()
+                raw = sct.grab(mon)
+                bgra = raw.bgra
+                # Exact comparison: a mean-diff on a thumbnail missed small changes
+                # (typed characters, a list scrolling) and left the model on stale frames.
+                changed = bgra != self._prev
+                if changed:
+                    # Settle detection ignores tiny changes (blinking caret, tab spinner,
+                    # small animations) that would otherwise keep a page "busy" forever.
+                    small = np.frombuffer(bgra, np.uint8).reshape(raw.height, raw.width, 4)[::4, ::4, :3]
+                    if self._prev_small is None or np.any(small != self._prev_small, axis=2).mean() > self.significant_frac:
+                        self.last_significant_t = t0
+                    self._prev_small = small.copy()
+                if changed or forced or t0 - last_forced > 2.0:
+                    img = Image.frombytes("RGB", raw.size, bgra, "raw", "BGRX")
+                    if self.scale > 1.0:
+                        img = img.resize((round(self.screen_w / self.scale),
+                                          round(self.screen_h / self.scale)), Image.BILINEAR)
+                    with self._lock:
+                        self.frames.append(Frame(t0, img))
+                    self._prev = bgra
+                    last_forced = t0
+                self._ready.set()
+                self._want.wait(max(0.0, period - (time.monotonic() - t0)))
+
+    # -- consumers -------------------------------------------------------
+    def latest(self) -> Frame:
+        with self._lock:
+            return self.frames[-1]
+
+    def fresh(self, timeout: float = 1.0) -> Frame:
+        """Grab a frame now (not up to one capture period old) and return it."""
+        t = time.monotonic()
+        self._want.set()
+        end = t + timeout
+        while time.monotonic() < end:
+            with self._lock:
+                if self.frames and self.frames[-1].t >= t:
+                    return self.frames[-1]
+            time.sleep(0.005)
+        return self.latest()
+
+    def frames_since(self, t: float, max_frames: int = 3) -> list[Frame]:
+        """Changed frames captured after `t`, evenly subsampled, latest always last."""
+        with self._lock:
+            new = [f for f in self.frames if f.t > t]
+            if not new:
+                new = [self.frames[-1]]
+        if max_frames <= 1:
+            return new[-1:]
+        if len(new) <= max_frames:
+            return new
+        step = (len(new) - 1) / (max_frames - 1)
+        return [new[round(i * step)] for i in range(max_frames)]
+
+    def wait_for_change(self, after: float, timeout: float) -> bool:
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            with self._lock:
+                if self.frames and self.frames[-1].t > after:
+                    return True
+            time.sleep(0.03)
+        return False
+
+    def wait_significant(self, after: float, timeout: float) -> bool:
+        """Wait for a significant change to *start* after `after` (e.g. a page beginning
+        to paint after Enter). Returns False if none came within `timeout`."""
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            if self.last_significant_t > after:
+                return True
+            time.sleep(0.02)
+        return False
+
+    def wait_settled(self, quiet: float = 0.35, timeout: float = 3.0):
+        """Return once the screen has been unchanged for `quiet` seconds *counted from now*.
+
+        Counting from the call (not from the last change) matters: right after a
+        click the app may not have repainted yet, and "nothing changed recently"
+        would otherwise return at once and hand the model a stale screen."""
+        start = time.monotonic()
+        end = start + timeout
+        while time.monotonic() < end:
+            last = max(self.last_significant_t, start)
+            if time.monotonic() - last >= quiet:
+                return
+            time.sleep(0.03)
+
+    def to_screen(self, x: float, y: float) -> tuple[int, int]:
+        return (round(x * self.scale) + self.offset[0], round(y * self.scale) + self.offset[1])
+
+    @property
+    def model_size(self) -> tuple[int, int]:
+        return (round(self.screen_w / self.scale), round(self.screen_h / self.scale))

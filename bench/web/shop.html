@@ -1,0 +1,15 @@
+<!doctype html><html><head><meta charset=utf-8><title>Mugshop</title><link rel=stylesheet href=style.css></head><body>
+<h2>Mugshop <span style="float:right">🛒 Cart: <b id=badge>0</b></span></h2>
+<input id=q placeholder="Search products" style="width:300px"> <button id=go>Search</button>
+<div id=results></div><div id=detail></div>
+<script>
+const P=["Red Mug","Blue Bowl","Blue Mug","Green Mug","Blue Plate","Navy Mug"];
+let cart=[]; const save=()=>{localStorage.setItem("cart",JSON.stringify(cart));badge.textContent=cart.reduce((a,c)=>a+c.qty,0)};
+function search(){results.innerHTML="<p>Loading…</p>";detail.innerHTML="";
+  setTimeout(()=>{const t=q.value.trim().toLowerCase();
+    results.innerHTML=P.filter(p=>p.toLowerCase().includes(t)).map(p=>`<div class=card><a href=# onclick="show('${p}');return false">${p}</a> — $${(p.length*1.5).toFixed(2)}</div>`).join("")||"<p>No results</p>"},900)}
+go.onclick=search; q.onkeydown=e=>{if(e.key==="Enter")search()};
+function show(p){results.innerHTML="";detail.innerHTML=`<div class=card><h3>${p}</h3>Quantity <input id=qty type=number value=1 min=1 style="width:70px"> <button id=add>Add to cart</button></div>`;
+  add.onclick=()=>{cart.push({name:p,qty:+qty.value});save();add.textContent="Added ✓"}}
+localStorage.removeItem("cart");
+</script></body></html>

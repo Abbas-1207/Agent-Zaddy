@@ -1,0 +1,12 @@
+<!doctype html><html><head><meta charset=utf-8><title>FlyCheap</title><link rel=stylesheet href=style.css></head><body>
+<h2>FlyCheap — book a flight</h2>
+<div class=card>From <input id=from value="Oslo" style="width:140px"> To <input id=to style="width:140px"></div>
+<div class=card>Passengers <input id=pax type=number value=1 min=1 style="width:70px">
+ Class <select id=cls><option>Economy</option><option>Premium Economy</option><option>Business</option><option>First</option></select>
+ <label><input id=win type=checkbox> Window seat</label></div>
+<button id=book>Book flight</button> <span id=msg></span>
+<div id=cookie style="position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center">
+ <div class=card style="width:420px"><h3>We value your privacy</h3><p>We use cookies to improve your experience.</p>
+ <button onclick="document.getElementById('cookie').remove()">Accept all</button> <button onclick="document.getElementById('cookie').remove()">Reject non-essential</button></div></div>
+<script>localStorage.removeItem("booking");
+book.onclick=()=>{localStorage.setItem("booking",JSON.stringify({from:from.value,to:to.value,pax:pax.value,cls:cls.value,win:win.checked}));msg.textContent="Booked ✓"}</script></body></html>

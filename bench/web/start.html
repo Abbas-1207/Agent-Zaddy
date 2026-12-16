@@ -1,0 +1,4 @@
+<!doctype html><html><head><meta charset=utf-8><title>Quiz</title><link rel=stylesheet href=style.css></head><body>
+<h2>Release quiz</h2><p>Question: what is the <b>release code</b> printed in the footer of the <a href=changelog.html>Changelog</a> page?</p>
+Answer: <input id=ans style="width:240px"> <button id=sub>Submit answer</button> <span id=msg></span>
+<script>sub.onclick=()=>{localStorage.setItem("answer",ans.value.trim());msg.textContent="Saved"}</script></body></html>
