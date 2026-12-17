@@ -16,6 +16,7 @@ all = ["sounddevice>=0.4", "faster-whisper>=1.0", "PySide6-Essentials>=6.6"]
 
 [project.scripts]
 opendive = "opendive.cli:main"
+opendive-app = "opendive.app:main"
 
 [build-system]
 requires = ["hatchling"]

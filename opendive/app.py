@@ -1,0 +1,764 @@
+"""OpenDive: the desktop app. Run tasks, read past sessions, change settings.
+
+Black and white, one font (Inter), three sections:
+  Run       type a request, Start / Stop, answer questions, see what it did
+  History   past session transcripts, rendered
+  Settings  model, speed, voice, the pill, safety, privacy (saved as you change them)
+
+The agent runs as a background `opendive -i` session that stays warm between tasks.
+Launch:  opendive-app   (or  python -m opendive.app)
+"""
+from __future__ import annotations
+
+import os
+import re
+import sys
+from pathlib import Path
+
+from PySide6.QtCore import QEasingCurve, QProcess, QProcessEnvironment, QPropertyAnimation, QRectF, QSize, Qt, QTimer, QUrl, Property, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QKeySequence, QPainter, QPen, QPixmap, QShortcut
+from PySide6.QtWidgets import (QAbstractButton, QApplication, QButtonGroup, QComboBox, QDoubleSpinBox, QFrame,
+                               QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+                               QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea,
+                               QSizePolicy, QSplitter, QStackedWidget, QTextBrowser, QVBoxLayout, QWidget)
+
+from . import config
+from .ui_style import GREY_100, GREY_200, GREY_400, GREY_500, GREY_700, INK, PAPER, font, font_family
+
+MODELS = [  # (id, label, note)
+    ("claude-code:sonnet", "Claude Sonnet", "via your Claude Code login · no key needed"),
+    ("claude-code:haiku", "Claude Haiku", "via Claude Code · fastest"),
+    ("claude-code:opus", "Claude Opus", "via Claude Code · most careful"),
+    ("google/gemma-4-31b-it:free", "Gemma 4 31B", "OpenRouter · free tier"),
+    ("nvidia/nemotron-3.5-super-vl:free", "Nemotron 3.5 Super VL", "OpenRouter · free tier"),
+    ("nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", "Nemotron 3 Nano Omni", "OpenRouter · hears audio"),
+]
+ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+def qss() -> str:
+    fam = font_family()
+    return f"""
+    * {{ font-family: "{fam}"; }}
+    QMainWindow, QWidget#page, QScrollArea, QScrollArea > QWidget > QWidget {{ background: {PAPER}; }}
+    QWidget {{ color: {INK}; font-size: 10pt; }}
+    QWidget#sidebar {{ background: #FAFAFA; border-right: 1px solid {GREY_200}; }}
+    QLabel#wordmark {{ font-size: 13pt; font-weight: 700; letter-spacing: -0.2px; }}
+    QLabel#h1 {{ font-size: 17pt; font-weight: 600; letter-spacing: -0.4px; }}
+    QLabel#h2 {{ font-size: 8.5pt; font-weight: 650; color: {GREY_500}; letter-spacing: 0.8px; }}
+    QLabel#muted {{ color: {GREY_500}; }}
+    QLabel#hint {{ color: {GREY_500}; font-size: 9pt; }}
+    QLabel#saved {{ color: {GREY_500}; font-size: 9pt; }}
+    QPushButton#nav {{ text-align: left; padding: 8px 12px; border: none; border-radius: 8px; color: {GREY_700};
+                       font-weight: 500; background: transparent; }}
+    QPushButton#nav:hover {{ background: {GREY_100}; color: {INK}; }}
+    QPushButton#nav:checked {{ background: {INK}; color: {PAPER}; }}
+    QPushButton#nav:focus {{ outline: none; border: 1px solid {INK}; }}
+    QPushButton#primary {{ background: {INK}; color: {PAPER}; border: 1px solid {INK}; border-radius: 10px;
+                           padding: 9px 18px; font-weight: 600; }}
+    QPushButton#primary:hover {{ background: #262626; }}
+    QPushButton#primary:disabled {{ background: {GREY_200}; border-color: {GREY_200}; color: {GREY_500}; }}
+    QPushButton#secondary {{ background: {PAPER}; color: {INK}; border: 1px solid {GREY_200}; border-radius: 10px;
+                             padding: 9px 16px; font-weight: 500; }}
+    QPushButton#secondary:hover {{ border-color: {INK}; }}
+    QPushButton#secondary:disabled {{ color: {GREY_400}; border-color: {GREY_100}; }}
+    QPushButton#primary:focus, QPushButton#secondary:focus {{ outline: none; border: 2px solid {INK}; }}
+    QPushButton#seg {{ background: transparent; border: none; border-radius: 7px; padding: 6px 14px;
+                       color: {GREY_700}; font-weight: 500; }}
+    QPushButton#seg:checked {{ background: {PAPER}; color: {INK}; font-weight: 600; border: 1px solid {GREY_200}; }}
+    QPushButton#seg:focus {{ border: 1px solid {INK}; }}
+    QFrame#segbox {{ background: {GREY_100}; border-radius: 9px; }}
+    QPlainTextEdit, QLineEdit, QComboBox, QDoubleSpinBox, QTextBrowser, QListWidget {{
+        background: {PAPER}; border: 1px solid {GREY_200}; border-radius: 10px; padding: 6px 10px;
+        selection-background-color: {INK}; selection-color: {PAPER}; }}
+    QPlainTextEdit:focus, QLineEdit:focus, QComboBox:focus, QDoubleSpinBox:focus, QListWidget:focus {{
+        border: 1px solid {INK}; }}
+    QPlainTextEdit#prompt {{ font-size: 12pt; padding: 12px 14px; }}
+    QPlainTextEdit#log {{ background: #FAFAFA; color: {GREY_700}; font-size: 9.5pt; }}
+    QComboBox::drop-down {{ border: none; width: 22px; }}
+    QComboBox QAbstractItemView {{ border: 1px solid {GREY_200}; selection-background-color: {INK};
+                                  selection-color: {PAPER}; outline: none; padding: 4px; }}
+    QListWidget {{ padding: 4px; outline: none; }}
+    QListWidget::item {{ padding: 10px 10px; border-radius: 8px; }}
+    QListWidget::item:selected {{ background: {INK}; color: {PAPER}; }}
+    QListWidget::item:hover:!selected {{ background: {GREY_100}; }}
+    QFrame#rule {{ background: {GREY_200}; max-height: 1px; min-height: 1px; border: none; }}
+    QScrollBar:vertical {{ width: 10px; background: transparent; margin: 2px; }}
+    QScrollBar::handle:vertical {{ background: {GREY_200}; border-radius: 4px; min-height: 30px; }}
+    QScrollBar::handle:vertical:hover {{ background: {GREY_400}; }}
+    QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; }}
+    QToolTip {{ background: {INK}; color: {PAPER}; border: none; padding: 5px 8px; border-radius: 6px; }}
+    """
+
+
+# ------------------------------------------------------------------------------------- widgets
+class Toggle(QAbstractButton):
+    """A black/white switch. Checked = black track."""
+
+    def __init__(self, checked=False, label=""):
+        super().__init__()
+        self.setCheckable(True)
+        self.setChecked(checked)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setAccessibleName(label)
+        self._pos = 1.0 if checked else 0.0
+        self._anim = QPropertyAnimation(self, b"pos", self)
+        self._anim.setDuration(160)
+        self._anim.setEasingCurve(QEasingCurve.OutCubic)
+        self.toggled.connect(self._go)
+
+    def sizeHint(self):
+        return QSize(40, 24)
+
+    def _go(self, on):
+        self._anim.stop()
+        self._anim.setEndValue(1.0 if on else 0.0)
+        self._anim.start()
+
+    def _get(self):
+        return self._pos
+
+    def _set(self, v):
+        self._pos = v
+        self.update()
+
+    pos = Property(float, _get, _set)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(1, 2, 38, 20)
+        track = QColor(INK) if self.isChecked() else QColor(GREY_200)
+        if not self.isEnabled():
+            track = QColor(GREY_100)
+        p.setPen(Qt.NoPen)
+        p.setBrush(track)
+        p.drawRoundedRect(r, 10, 10)
+        if self.hasFocus():
+            p.setPen(QPen(QColor(INK), 1.5))
+            p.setBrush(Qt.NoBrush)
+            p.drawRoundedRect(r.adjusted(-1, -1, 1, 1), 11, 11)
+        x = 3 + self._pos * 18
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(PAPER))
+        p.drawEllipse(QRectF(x, 4, 16, 16))
+        p.end()
+
+
+class Segmented(QFrame):
+    changed = Signal(str)
+
+    def __init__(self, options: list[tuple[str, str]], value: str):
+        super().__init__()
+        self.setObjectName("segbox")
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(3, 3, 3, 3)
+        lay.setSpacing(2)
+        self.group = QButtonGroup(self)
+        self.group.setExclusive(True)
+        for key, label in options:
+            b = QPushButton(label)
+            b.setObjectName("seg")
+            b.setCheckable(True)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setProperty("key", key)
+            b.setChecked(key == value)
+            self.group.addButton(b)
+            lay.addWidget(b)
+        self.group.buttonClicked.connect(lambda b: self.changed.emit(b.property("key")))
+
+
+def label(text, name=None):
+    w = QLabel(text)
+    if name:
+        w.setObjectName(name)
+    w.setWordWrap(True)
+    return w
+
+
+def rule():
+    f = QFrame()
+    f.setObjectName("rule")
+    return f
+
+
+def setting_row(title: str, hint: str, control: QWidget) -> QWidget:
+    """A labelled setting: title + helper text on the left, the control on the right."""
+    row = QWidget()
+    lay = QHBoxLayout(row)
+    lay.setContentsMargins(0, 12, 0, 12)
+    lay.setSpacing(24)
+    text = QVBoxLayout()
+    text.setSpacing(2)
+    t = label(title)
+    t.setFont(font(10, 550))
+    t.setBuddy(control)
+    text.addWidget(t)
+    if hint:
+        text.addWidget(label(hint, "hint"))
+    lay.addLayout(text, 1)
+    lay.addWidget(control, 0, Qt.AlignRight | Qt.AlignVCenter)
+    control.setAccessibleName(title)
+    return row
+
+
+def app_icon() -> QIcon:
+    pm = QPixmap(128, 128)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(Qt.NoPen)
+    p.setBrush(QColor(INK))
+    p.drawRoundedRect(QRectF(8, 8, 112, 112), 28, 28)
+    p.setPen(QPen(QColor(PAPER), 9))
+    p.setBrush(Qt.NoBrush)
+    p.drawEllipse(QRectF(38, 38, 52, 52))
+    p.setPen(Qt.NoPen)
+    p.setBrush(QColor(PAPER))
+    p.drawEllipse(QRectF(56, 56, 16, 16))
+    p.end()
+    return QIcon(pm)
+
+
+# ------------------------------------------------------------------------------------- pages
+class RunPage(QWidget):
+    def __init__(self, win):
+        super().__init__()
+        self.setObjectName("page")
+        self.win = win
+        self.proc: QProcess | None = None
+        self.running = False
+        self.waiting = False
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(40, 36, 40, 32)
+        lay.setSpacing(14)
+        title = label("What should OpenDive do?", "h1")
+        lay.addWidget(title)
+        self.prompt = QPlainTextEdit()
+        self.prompt.setObjectName("prompt")
+        self.prompt.setPlaceholderText("e.g. Open Firefox and find the weather in Paris")
+        self.prompt.setAccessibleName("Request")
+        self.prompt.setFixedHeight(96)
+        title.setBuddy(self.prompt)
+        lay.addWidget(self.prompt)
+
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        self.start_btn = QPushButton("Start")
+        self.start_btn.setObjectName("primary")
+        self.start_btn.setCursor(Qt.PointingHandCursor)
+        self.start_btn.setToolTip("Start  (Ctrl+Enter)")
+        self.start_btn.clicked.connect(self.start)
+        self.stop_btn = QPushButton("Stop")
+        self.stop_btn.setObjectName("secondary")
+        self.stop_btn.setCursor(Qt.PointingHandCursor)
+        self.stop_btn.setToolTip("Stop the current task  (or Esc Esc anywhere)")
+        self.stop_btn.setEnabled(False)
+        self.stop_btn.clicked.connect(self.stop)
+        row.addWidget(self.start_btn)
+        row.addWidget(self.stop_btn)
+        row.addSpacing(8)
+        self.status = label("Idle. Your mouse and keyboard stay yours: move the mouse to pause it.", "muted")
+        row.addWidget(self.status, 1)
+        lay.addLayout(row)
+        for seq in ("Ctrl+Return", "Ctrl+Enter"):
+            QShortcut(QKeySequence(seq), self, activated=self.start)
+
+        lay.addSpacing(10)
+        lay.addWidget(label("ACTIVITY", "h2"))
+        self.log = QPlainTextEdit()
+        self.log.setObjectName("log")
+        self.log.setReadOnly(True)
+        self.log.setAccessibleName("Activity")
+        self.log.setPlaceholderText("What OpenDive does shows up here.")
+        lay.addWidget(self.log, 1)
+
+    # session ---------------------------------------------------------------
+    def _ensure_session(self):
+        if self.proc and self.proc.state() != QProcess.NotRunning:
+            return
+        self.proc = QProcess(self)
+        env = QProcessEnvironment.systemEnvironment()
+        env.insert("PYTHONUNBUFFERED", "1")
+        env.insert("PYTHONIOENCODING", "utf-8")
+        self.proc.setProcessEnvironment(env)
+        self.proc.setProcessChannelMode(QProcess.MergedChannels)
+        self.proc.readyReadStandardOutput.connect(self._read)
+        self.proc.finished.connect(self._ended)
+        self.proc.start(sys.executable, ["-m", "opendive.cli", "-i"])
+        self.proc.waitForStarted(5000)
+        self._append("Starting a session…")
+
+    def start(self):
+        text = " ".join(self.prompt.toPlainText().split())
+        if not text:
+            self.prompt.setFocus()
+            return
+        self._ensure_session()
+        self.proc.write((text + "\n").encode("utf-8"))
+        self._append(("Answer: " if self.waiting else "› ") + text)
+        self.prompt.clear()
+        self._set_running(True, "Working… The pill shows what it's doing.")
+
+    def stop(self):
+        if self.proc and self.proc.state() != QProcess.NotRunning:
+            self.proc.write(b"/stop\n")
+        self._set_running(False, "Stopped.")
+
+    def shutdown(self):
+        if self.proc and self.proc.state() != QProcess.NotRunning:
+            self.proc.write(b"/quit\n")
+            self.proc.closeWriteChannel()
+            if not self.proc.waitForFinished(4000):
+                self.proc.kill()
+                self.proc.waitForFinished(1000)
+
+    def _set_running(self, on: bool, status: str, waiting: bool = False):
+        self.running, self.waiting = on, waiting
+        self.stop_btn.setEnabled(on)
+        self.start_btn.setText("Answer" if waiting else ("Send" if on else "Start"))
+        self.status.setText(status)
+
+    def _append(self, line: str):
+        self.log.appendPlainText(line)
+        self.log.verticalScrollBar().setValue(self.log.verticalScrollBar().maximum())
+
+    def _read(self):
+        data = bytes(self.proc.readAllStandardOutput()).decode("utf-8", "replace")
+        for raw in data.replace("\r", "\n").splitlines():
+            line = ANSI.sub("", raw).rstrip()
+            if not line.strip() or "Warning" in line or line.startswith("opendive ·"):
+                continue
+            line = line.strip()
+            if line.startswith("▸ "):
+                line = "   " + _describe_action(line[2:])
+            self._append(line)
+            if line.startswith("✅"):
+                self._set_running(False, "Done.")
+            elif line.startswith("■"):
+                self._set_running(False, "Stopped.")
+            elif line.startswith("❓"):
+                self._set_running(True, "Waiting for your answer: type it above, or click an option on the pill.",
+                                  waiting=True)
+                self.prompt.setFocus()
+            elif line.startswith("⚠ About to"):
+                self.status.setText("Confirming… press Esc to cancel.")
+
+    def _ended(self, *_):
+        self._append("Session ended.")
+        self._set_running(False, "Idle.")
+
+
+def _describe_action(js: str) -> str:
+    import json
+    try:
+        a = json.loads(js)
+    except ValueError:
+        return js
+    kind = a.get("a", "")
+    tgt = a.get("target")
+    if kind in ("click", "double_click", "right_click"):
+        return f"{kind.replace('_', ' ').capitalize()} {tgt or ''}".strip()
+    if kind == "type":
+        return f"Type “{a.get('text', '')}”"
+    if kind in ("key", "hotkey"):
+        return f"Press {a.get('keys', '')}"
+    return kind.capitalize()
+
+
+def _inline_md(text: str) -> str:
+    """Escape, then render **bold**, *italic*, `code` and [links](url)."""
+    import html
+    s = html.escape(text)
+    s = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", s)
+    s = re.sub(r"(?<![*\w])\*(?!\s)(.+?)(?<!\s)\*(?![*\w])", r"<i>\1</i>", s)
+    s = re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
+    s = re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", rf"<a style='color:{INK}' href='\2'>\1</a>", s)
+    return s
+
+
+def transcript_html(md: str) -> str:
+    """A transcript as a quiet timeline: time · who · what."""
+    import html
+    title, model, rows = "", "", []
+    for line in md.splitlines():
+        if line.startswith("# "):
+            title = line[2:].replace("OpenDive session ", "")
+        elif line.startswith("Model:"):
+            model = line.split(":", 1)[1].strip().strip("`")
+        else:
+            m = re.match(r"- `([^`]*)` \*\*([^*]+)\*\*: (.*)", line)
+            if m:
+                rows.append(m.groups())
+    out = [f"<p style='color:{GREY_500}; font-size:9pt; margin:0 0 2px 0'>{html.escape(model)}</p>",
+           f"<p style='font-size:13pt; font-weight:600; margin:0 0 14px 0'>{html.escape(title)}</p>",
+           "<table cellspacing='0' cellpadding='0' width='100%'>"]
+    for t, who, what in rows:
+        you = who.startswith("You")
+        who_txt = "You" if you else ("OpenDive" if who == "OpenDive" else who.capitalize())
+        what = re.sub(r"^done: ", "", what)
+        weight = "600" if you or who == "OpenDive" else "400"
+        colour = INK if you or who == "OpenDive" else GREY_500
+        out.append(f"<tr><td style='color:{GREY_400}; padding:5px 14px 5px 0; white-space:nowrap' valign='top'>"
+                   f"{html.escape(t[:5])}</td>"
+                   f"<td style='padding:5px 14px 5px 0; white-space:nowrap; font-weight:{weight}' valign='top'>"
+                   f"{html.escape(who_txt)}</td>"
+                   f"<td style='padding:5px 0; color:{colour}' valign='top'>{_inline_md(what)}</td></tr>")
+    out.append("</table>")
+    return "".join(out)
+
+
+class HistoryPage(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("page")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(40, 36, 40, 32)
+        lay.setSpacing(14)
+        head = QHBoxLayout()
+        head.addWidget(label("History", "h1"), 1)
+        self.open_btn = QPushButton("Open folder")
+        self.open_btn.setObjectName("secondary")
+        self.open_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.folder()))))
+        self.del_btn = QPushButton("Delete")
+        self.del_btn.setObjectName("secondary")
+        self.del_btn.clicked.connect(self.delete)
+        for b in (self.open_btn, self.del_btn):
+            b.setCursor(Qt.PointingHandCursor)
+            head.addWidget(b)
+        lay.addLayout(head)
+        lay.addWidget(label("Every session keeps a text transcript: what you asked and what OpenDive did. "
+                            "Never screenshots or audio.", "muted"))
+        split = QSplitter()
+        split.setHandleWidth(12)
+        self.list = QListWidget()
+        self.list.setAccessibleName("Sessions")
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.list.setMinimumWidth(220)
+        self.list.currentItemChanged.connect(self.show_item)
+        self.view = QTextBrowser()
+        self.view.setOpenExternalLinks(True)
+        self.view.setAccessibleName("Transcript")
+        split.addWidget(self.list)
+        split.addWidget(self.view)
+        split.setSizes([240, 520])
+        lay.addWidget(split, 1)
+
+    def folder(self) -> Path:
+        return config.home() / "transcripts"
+
+    def refresh(self):
+        cur = self.list.currentItem().data(Qt.UserRole) if self.list.currentItem() else None
+        self.list.clear()
+        files = sorted(self.folder().glob("*.md"), reverse=True) if self.folder().exists() else []
+        for f in files:
+            first = ""
+            try:
+                for line in f.read_text(encoding="utf-8").splitlines():
+                    m = re.search(r"\*\*You[^*]*\*\*: (.*)", line)
+                    if m:
+                        first = m.group(1)
+                        break
+            except OSError:
+                continue
+            stamp = f.stem
+            when = f"{stamp[6:8]}/{stamp[4:6]} {stamp[9:11]}:{stamp[11:13]}" if len(stamp) >= 13 else stamp
+            from PySide6.QtGui import QFontMetrics
+            fm = QFontMetrics(self.list.font())
+            short = fm.elidedText(first or "(no request)", Qt.ElideRight, max(120, self.list.viewport().width() - 34))
+            item = QListWidgetItem(f"{short}\n{when}")
+            item.setToolTip(first)
+            item.setSizeHint(QSize(0, fm.lineSpacing() * 2 + 22))
+            item.setData(Qt.UserRole, str(f))
+            self.list.addItem(item)
+            if str(f) == cur:
+                self.list.setCurrentItem(item)
+        if self.list.count() and not self.list.currentItem():
+            self.list.setCurrentRow(0)
+        if not self.list.count():
+            self.view.setMarkdown("No sessions yet.")
+        self.del_btn.setEnabled(self.list.count() > 0)
+
+    def show_item(self, item, _prev=None):
+        if not item:
+            return
+        try:
+            self.view.setHtml(transcript_html(Path(item.data(Qt.UserRole)).read_text(encoding="utf-8")))
+        except OSError as e:
+            self.view.setPlainText(str(e))
+
+    def delete(self):
+        item = self.list.currentItem()
+        if not item:
+            return
+        if QMessageBox.question(self, "Delete transcript", "Delete this session's transcript?") != QMessageBox.Yes:
+            return
+        Path(item.data(Qt.UserRole)).unlink(missing_ok=True)
+        self.refresh()
+
+
+class SettingsPage(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("page")
+        self.cfg = config.load()
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        outer.addWidget(scroll)
+        body = QWidget()
+        body.setObjectName("page")
+        scroll.setWidget(body)
+        lay = QVBoxLayout(body)
+        lay.setContentsMargins(40, 36, 40, 40)
+        lay.setSpacing(0)
+        head = QHBoxLayout()
+        head.addWidget(label("Settings", "h1"), 1)
+        self.saved = label("", "saved")
+        head.addWidget(self.saved)
+        lay.addLayout(head)
+        lay.addSpacing(4)
+        lay.addWidget(label("Changes save automatically and apply to the next task.", "muted"))
+        self._fade = QGraphicsOpacityEffect(self.saved)
+        self.saved.setGraphicsEffect(self._fade)
+
+        def section(name):
+            lay.addSpacing(26)
+            lay.addWidget(label(name.upper(), "h2"))
+            lay.addSpacing(4)
+            lay.addWidget(rule())
+
+        def add(row):
+            lay.addWidget(row)
+            lay.addWidget(rule())
+
+        # Model ----------------------------------------------------------------
+        section("Model")
+        self.model = QComboBox()
+        self.model.setEditable(True)
+        self.model.setMinimumWidth(280)
+        for mid, name, note in MODELS:
+            self.model.addItem(f"{name}  ·  {note}", mid)
+        cur = self.cfg.get("model") or "claude-code:sonnet"
+        idx = self.model.findData(cur)
+        if idx >= 0:
+            self.model.setCurrentIndex(idx)
+        else:
+            self.model.setEditText(cur)
+        self.model.currentIndexChanged.connect(lambda i: self.set(model=self.model.itemData(i)))
+        self.model.lineEdit().editingFinished.connect(self._model_typed)
+        add(setting_row("Model", "Claude works through your Claude Code login. Others run on OpenRouter; "
+                                 "you can also type any OpenRouter model id.", self.model))
+        key = QWidget()
+        kl = QHBoxLayout(key)
+        kl.setContentsMargins(0, 0, 0, 0)
+        kl.setSpacing(8)
+        self.key = QLineEdit()
+        self.key.setEchoMode(QLineEdit.Password)
+        self.key.setMinimumWidth(200)
+        self.key.setPlaceholderText("sk-or-…" if not config.openrouter_key() else "saved")
+        save_key = QPushButton("Save")
+        save_key.setObjectName("secondary")
+        save_key.clicked.connect(self._save_key)
+        kl.addWidget(self.key)
+        kl.addWidget(save_key)
+        add(setting_row("OpenRouter key", "Only for OpenRouter models. Stored on this computer in a file "
+                                          "only you can read. Leave empty and save to remove it.", key))
+
+        # Speed ----------------------------------------------------------------
+        section("Speed")
+        sp = Segmented([("default", "Balanced"), ("fastest", "Fastest")], self.cfg.get("speed", "default"))
+        sp.changed.connect(lambda v: self.set(speed=v))
+        add(setting_row("Speed", "Fastest sends smaller frames and waits less between steps.", sp))
+        md = Segmented([("dive", "Dive"), ("classic", "Classic")], self.cfg.get("mode", "dive"))
+        md.changed.connect(lambda v: self.set(mode=v))
+        add(setting_row("Mode", "Dive plans several actions at once while watching the screen. "
+                                "Classic takes one screenshot per action (slower, for comparison).", md))
+
+        # Voice ----------------------------------------------------------------
+        section("Voice")
+        v = Toggle(bool(self.cfg.get("voice")), "Listen on the microphone")
+        v.toggled.connect(lambda on: self.set(voice=on))
+        add(setting_row("Listen on the microphone", "Speak requests instead of typing. Speech is transcribed "
+                                                    "on this computer.", v))
+        wm = QComboBox()
+        for m in ("tiny", "base", "small", "medium"):
+            wm.addItem(m.capitalize(), m)
+        wm.setCurrentIndex(max(0, wm.findData(self.cfg.get("whisper_model", "base"))))
+        wm.currentIndexChanged.connect(lambda i: self.set(whisper_model=wm.itemData(i)))
+        add(setting_row("Transcription accuracy", "Larger is more accurate but slower. Tiny suits older "
+                                                  "laptops.", wm))
+        lang = QLineEdit(self.cfg.get("language") or "")
+        lang.setPlaceholderText("auto")
+        lang.setFixedWidth(120)
+        lang.editingFinished.connect(lambda: self.set(language=lang.text().strip()))
+        add(setting_row("Language", "A language code such as en or de. Leave empty to detect it.", lang))
+
+        # Pill -----------------------------------------------------------------
+        section("The pill")
+        hud = self.cfg.get("hud", {})
+        ov = Toggle(bool(self.cfg.get("overlay", True)), "Show the pill")
+        ov.toggled.connect(lambda on: self.set(overlay=on))
+        add(setting_row("Show the pill", "The small status bar on screen, with a Stop button.", ov))
+        rm = Toggle(bool(hud.get("reduce_motion")), "Reduce motion")
+        rm.toggled.connect(lambda on: self.set(hud={"reduce_motion": on}))
+        add(setting_row("Reduce motion", "No pulsing or spinning; rings appear without animating.", rm))
+        rp = Toggle(bool(hud.get("remember_position", True)), "Remember where I put it")
+        rp.toggled.connect(lambda on: self.set(hud={"remember_position": on}))
+        add(setting_row("Remember where I put it", "Drag the pill anywhere; it comes back there next time.", rp))
+        reset = QPushButton("Reset")
+        reset.setObjectName("secondary")
+        reset.clicked.connect(lambda: self.set(hud={"position": None}))
+        add(setting_row("Pill position", "Put it back at the bottom centre.", reset))
+
+        # Safety ---------------------------------------------------------------
+        section("Safety")
+        cs = QDoubleSpinBox()
+        cs.setRange(1, 15)
+        cs.setSingleStep(1)
+        cs.setDecimals(0)
+        cs.setSuffix(" s")
+        cs.setValue(float(self.cfg.get("confirm_seconds", 3)))
+        cs.valueChanged.connect(lambda x: self.set(confirm_seconds=float(x)))
+        add(setting_row("Pause before sending or deleting", "Before anything that sends, buys or deletes, "
+                                                           "OpenDive waits this long. Press Esc to cancel.", cs))
+        rv = Toggle(self.cfg.get("guard_model") != "", "Second-opinion check")
+        rv.toggled.connect(lambda on: self.set(guard_model=None if on else ""))
+        add(setting_row("Second-opinion check", "A second model reviews risky actions before they run. "
+                                                "The pause and the blocklist always apply.", rv))
+
+        # Privacy --------------------------------------------------------------
+        section("Privacy")
+        tr = Toggle(bool(self.cfg.get("transcripts", True)), "Keep transcripts")
+        tr.toggled.connect(lambda on: self.set(transcripts=on))
+        add(setting_row("Keep transcripts", "A text record of each session, shown in History. "
+                                            "Screens and audio are never saved.", tr))
+        lay.addStretch(1)
+
+    def _model_typed(self):
+        text = self.model.currentText().strip()
+        idx = self.model.findText(text)
+        self.set(model=self.model.itemData(idx) if idx >= 0 else text)
+
+    def _save_key(self):
+        config.set_openrouter_key(self.key.text().strip())
+        self.key.clear()
+        self.key.setPlaceholderText("saved" if config.openrouter_key() else "sk-or-…")
+        self._flash("Key saved" if config.openrouter_key() else "Key removed")
+
+    def set(self, **changes):
+        try:
+            self.cfg = config.update(**changes)
+        except OSError as e:
+            self._flash(f"Couldn't save: {e}")
+            return
+        self._flash("Saved")
+
+    def _flash(self, text):
+        self.saved.setText(text)
+        self._fade.setOpacity(1.0)
+        a = QPropertyAnimation(self._fade, b"opacity", self)
+        a.setDuration(1400)
+        a.setKeyValueAt(0.0, 1.0)
+        a.setKeyValueAt(0.7, 1.0)
+        a.setKeyValueAt(1.0, 0.0)
+        a.start()
+        self._anim = a
+
+
+# ------------------------------------------------------------------------------------- window
+class Main(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("OpenDive")
+        self.setWindowIcon(app_icon())
+        self.resize(980, 660)
+        self.setMinimumSize(760, 520)
+        root = QWidget()
+        self.setCentralWidget(root)
+        h = QHBoxLayout(root)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(0)
+
+        side = QWidget()
+        side.setObjectName("sidebar")
+        side.setFixedWidth(208)
+        sl = QVBoxLayout(side)
+        sl.setContentsMargins(16, 22, 16, 18)
+        sl.setSpacing(4)
+        mark = QHBoxLayout()
+        icon = QLabel()
+        icon.setPixmap(app_icon().pixmap(22, 22))
+        mark.addWidget(icon)
+        mark.addSpacing(6)
+        mark.addWidget(label("OpenDive", "wordmark"), 1)
+        sl.addLayout(mark)
+        sl.addSpacing(22)
+
+        self.pages = QStackedWidget()
+        self.run = RunPage(self)
+        self.history = HistoryPage()
+        self.settings = SettingsPage()
+        self.nav = QButtonGroup(self)
+        for i, (name, page, key) in enumerate([("Run", self.run, "Ctrl+1"), ("History", self.history, "Ctrl+2"),
+                                                ("Settings", self.settings, "Ctrl+3")]):
+            self.pages.addWidget(page)
+            b = QPushButton(name)
+            b.setObjectName("nav")
+            b.setCheckable(True)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setToolTip(key)
+            b.clicked.connect(lambda _=False, i=i: self.go(i))
+            QShortcut(QKeySequence(key), self, activated=lambda i=i: self.go(i))
+            self.nav.addButton(b, i)
+            sl.addWidget(b)
+        sl.addStretch(1)
+        sl.addWidget(label("Esc Esc stops OpenDive anywhere.", "hint"))
+        h.addWidget(side)
+        h.addWidget(self.pages, 1)
+        self.go(0)
+
+    def go(self, i):
+        self.nav.button(i).setChecked(True)
+        self.pages.setCurrentIndex(i)
+        if self.pages.currentWidget() is self.history:
+            self.history.refresh()
+            self.history.list.setFocus()
+        if i == 0:
+            self.run.prompt.setFocus()
+
+    def closeEvent(self, e):
+        self.run.shutdown()
+        super().closeEvent(e)
+
+
+def main():
+    app = QApplication(sys.argv[:1])
+    app.setApplicationName("OpenDive")
+    app.setWindowIcon(app_icon())
+    app.setStyle("Fusion")
+    f = font(10)
+    app.setFont(f)
+    app.setStyleSheet(qss())
+    w = Main()
+    w.show()
+    if "--screenshot" in sys.argv:            # docs: render each page to a PNG and quit
+        out = Path(sys.argv[sys.argv.index("--screenshot") + 1])
+        out.mkdir(parents=True, exist_ok=True)
+
+        def shoot(i=0):
+            if i > 2:
+                app.quit()
+                return
+            w.go(i)
+            QTimer.singleShot(300, lambda: (w.grab().save(str(out / f"app-{['run', 'history', 'settings'][i]}.png")),
+                                            shoot(i + 1)))
+        QTimer.singleShot(500, shoot)
+    sys.exit(app.exec())
+
+
+if __name__ == "__main__":
+    main()

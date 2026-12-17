@@ -14,13 +14,28 @@ OpenRouter's free tier, or on Claude through a locally installed Claude Code CLI
 <p align="center"><sub><b>Demo</b> (real time, not sped up): <i>"Book a flight from Oslo to Lisbon for 2 passengers in Business class
 with a window seat."</i> Claude Sonnet via the Claude Code CLI, on a sandbox display with a local test page.
 It dismisses the cookie banner, fills the form, pauses with a cancellable countdown before booking,
-and shows its summary. 12.8 s, 10 actions, 4 model calls. <a href="docs/demo.mp4">MP4</a></sub></p>
+and shows its summary. 14.3 s, 10 actions, 4 model calls. <a href="docs/demo.mp4">MP4</a></sub></p>
 
-<p align="center"><img src="docs/hud.png" width="460" alt="The pill: ready, listening with a live caption, working, confirming, asking a question with options, and a finished message"></p>
+<table><tr>
+<td width="46%" valign="top"><img src="docs/hud.png" alt="The pill in each state: ready, listening, thinking, paused, working, confirming, a question with answer options, and a final summary rendered from Markdown"></td>
+<td valign="top">
 
-<p align="center"><sub>The pill: ready · listening (live caption) · working · confirm (Esc cancels) · a question with
-answer options and a text box · a long final message. Drag it anywhere; it never takes keyboard focus
-except while you type an answer.</sub></p>
+**The pill.** A small black bar that shows what OpenDive is doing, with a Stop button.
+Each state has its own glyph, so it never relies on colour alone:
+ready ○ · listening (waveform) · thinking (spinner) · paused ‖ · working ● ·
+confirm (red, *Esc cancels*) · question ? · done ✓.
+
+It never repeats what you said. It grows only to ask you something (click an option
+or type an answer) and to show the final summary, rendered from Markdown with clickable links.
+Drag it anywhere and it remembers the spot. It never takes keyboard focus, except while you
+type an answer.
+
+</td></tr></table>
+
+<p align="center"><img src="docs/app-run.png" width="32%" alt="The app's Run page"> <img src="docs/app-history.png" width="32%" alt="The app's History page"> <img src="docs/app-settings.png" width="32%" alt="The app's Settings page"></p>
+
+<p align="center"><sub><b>The app</b> (<code>opendive-app</code>): run requests, read past sessions, and change settings.
+Black and white, saved as you go.</sub></p>
 
 A real run on a sandbox display, using Claude Haiku via the Claude Code CLI. An `xmessage` dialog
 offered Cancel / Later / Install update, and its exit code confirmed "Install update" was clicked.
@@ -71,13 +86,21 @@ DISPLAY=:7 xmessage -center -buttons "Cancel,Later,Install" "An update is availa
 .venv/bin/opendive --display :7 --model claude-code:haiku "click Later on the update dialog"
 ```
 
-Then on your desktop:
+Then on your desktop, either open the app:
+
+```bash
+.venv/bin/opendive-app                             # Run · History · Settings
+```
+
+or use the terminal:
 
 ```bash
 .venv/bin/opendive --model claude-code:sonnet -i  # type requests, one per line
 .venv/bin/opendive --voice                         # speak them (local Whisper, or Omni hears the audio directly)
 .venv/bin/opendive --speed fastest "open a terminal and run uptime"
 ```
+
+Settings you save in the app become the defaults for these flags; a flag you pass still wins.
 
 | flag | meaning |
 |---|---|
@@ -117,7 +140,7 @@ benchmarked and improved on any model.
 | **17–26× faster** reaction time from a rebuilt real-time inference stack. | **Streamed action execution.** The model writes one JSON action per line, and each runs as soon as its line finishes streaming. The model plans *chunks* (fill a whole form in one reply) and only asks for a new look when the next step depends on an unseen screen. New input cancels the request in flight. |
 | — | **Settle-aware waiting.** A `wait` ends as soon as the screen stops changing instead of sleeping blind. After every chunk, the agent waits until the result of its *last* action has painted. |
 | Default / Fastest speed tiers. | `--speed default` / `--speed fastest` (smaller frames, fewer per look, instant cursor). |
-| A floating control with on-screen overlays, circles and text replies. | `overlay_qt.py`: a small draggable pill (status dot, mic waveform, live caption, current action, Stop button) that grows into a card for questions and long answers, rings around click targets, and a red countdown for confirmations. It never takes focus and the rings are click-through. `overlay.py` is a Tk fallback. |
+| A floating control with on-screen overlays, circles and text replies. | `overlay_qt.py`: a small draggable pill (a glyph per state, the current action, Stop) that grows into a card for questions and the final Markdown summary, rings around click targets, and a red countdown for confirmations. It never takes focus and the rings are click-through. `overlay.py` is a Tk fallback. |
 | Asks when it needs you. | An `ask` action shows the question on the pill with clickable options and a text box. You can also type the answer in the terminal (or say it). The agent waits for your answer instead of guessing. |
 | **User input always wins.** Moving the mouse overrides; Esc twice stops. | Listeners separate your input from injected input. Your input pauses the agent until you've been idle for 1.5 s. <kbd>Esc</kbd><kbd>Esc</kbd> or the pill's Stop button stops the task within about 0.25 s, even while the model is still thinking (tested in `tests/e2e_sandbox.py`). |
 | Real-time safeguards (a fast probe, then a reasoning reviewer). Pauses for review before sending messages or permanently deleting. | `guard.py`: zero-latency rules on every action (destructive-command blocklist, consequential keywords, the model's own `confirm` flag), then an optional LLM reviewer for flagged actions only, then a 3-second countdown that <kbd>Esc</kbd> cancels. Only the user gives instructions; on-screen text is data. |
@@ -369,7 +392,10 @@ opendive/agent.py     dive / classic loop, prompt, history, interruption, settle
 opendive/actions.py   mouse, XTest keyboard (Linux), user override, Esc Esc
 opendive/platform.py  per-OS keyboard backend, desktop description, shortcuts, permission checks
 opendive/guard.py     blocklist, consequential-action rules, LLM reviewer, countdown
-opendive/overlay_qt.py the HUD (PySide6): state, waveform, captions, Stop, click rings
+opendive/overlay_qt.py the pill (PySide6): state glyphs, questions, Markdown summaries, Stop, click rings
+opendive/app.py       the desktop app: Run, History, Settings
+opendive/config.py    saved settings (~/.opendive/config.json), shared by the app, CLI and pill
+opendive/ui_style.py  monochrome palette + bundled Inter font (assets/fonts, SIL OFL)
 opendive/overlay.py   HUD client + Tk fallback HUD
 opendive/audio.py     microphone (sounddevice / arecord / WAV file) + VAD segmentation, partials
 opendive/transcribe.py local faster-whisper / remote ASR, caption + final pipeline
@@ -412,3 +438,5 @@ OpenDive is an independent project. It isn't affiliated with or endorsed by Open
 ## License
 
 MIT
+
+The bundled Inter font (`opendive/assets/fonts`) is © The Inter Project Authors, under the SIL Open Font License 1.1.

@@ -172,12 +172,16 @@ def main():
         print("7) question answered on the pill")
         turns = [[{"a": "ask", "text": "Which colour?", "options": ["Red", "Blue"]}], [{"a": "done", "text": "ok"}]]
         ag, client, ex, logs = make_agent(turns)
+        ag.answer_timeout = 20                 # fail, don't hang, if the click misses
         OVERLAY.on_answer = lambda t: ag.inbox.put(("text", t, time.monotonic(), "pill"))
         def answer():
-            time.sleep(2.0)
-            gx, gy, gw, gh = OVERLAY.geom          # first option chip: below the header and one text line
+            end = time.monotonic() + 10
+            while time.monotonic() < end and not OVERLAY.option_rects:
+                time.sleep(0.1)                # wait until the pill reports its answer options
+            time.sleep(0.2)
+            x, y, w, h = OVERLAY.option_rects[0]
             xtest(f"""
-xtest.fake_input(d, X.MotionNotify, x={gx + 4 + 16 + 25}, y={gy + 4 + 40 + 2 + 20 + 12 + 14}); d.sync(); time.sleep(0.15)
+xtest.fake_input(d, X.MotionNotify, x={x + w // 2}, y={y + h // 2}); d.sync(); time.sleep(0.15)
 xtest.fake_input(d, X.ButtonPress, 1); d.sync(); time.sleep(0.05); xtest.fake_input(d, X.ButtonRelease, 1)""")
         threading.Thread(target=answer, daemon=True).start()
         ag.run_task("pick a colour"); ex.stop_listeners()

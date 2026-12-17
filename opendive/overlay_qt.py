@@ -1,19 +1,19 @@
-"""The Qt HUD: OpenDive's on-screen UI (preferred; falls back to the Tk HUD in overlay.py).
+"""The Qt HUD ("the pill"): OpenDive's on-screen UI. Falls back to the Tk HUD in overlay.py.
 
-Anti-aliased, translucent, animated, and it never takes keyboard focus on Linux,
-Windows or macOS (Qt.WindowDoesNotAcceptFocus + WA_ShowWithoutActivating); click
-rings are input-transparent. Same JSON-lines protocol as overlay.py, so the agent
-doesn't care which HUD is running:
+Monochrome and quiet: a small black pill with one glyph per state (never colour alone),
+the current action, and a Stop button. It grows into a card for a question (answer options
+plus a text box) or the final summary (rendered Markdown). Drag it anywhere; it remembers
+where. It never takes keyboard focus, except while you type an answer. Click rings are
+input-transparent.
 
-  {"op":"state","state":"thinking","text":"Planning…"}   ready|listening|thinking|acting|paused|confirm|done|stopped
-  {"op":"you","text":"open the browser…","partial":true}  your live caption
-  {"op":"agent","text":"Clicking 'Search'"}               what OpenDive is doing / saying
-  {"op":"level","v":0.6}                                  mic level 0..1 (waveform)
-  {"op":"ring","x":500,"y":300}                           ripple around a click target (screen coords)
-  {"op":"confirm","text":"Send the message?","seconds":3} red countdown, "Esc to cancel"
-Writes "stop" on stdout when the Stop button is clicked.
+JSON-lines protocol on stdin (the same as overlay.py):
+  {"op":"state","state":"thinking","text":"…"}  ready|listening|thinking|acting|paused|confirm|done|stopped
+  {"op":"ask","text":"Which one?","options":["A","B"]}
+  {"op":"confirm","text":"Send the message?","seconds":3}
+  {"op":"level","v":0.6}   {"op":"ring","x":500,"y":300}   {"op":"you","text":"…"} (never shown)
+Writes to stdout: "stop", "answer <json string>", "geom x y w h", "opts [[x,y,w,h],…]".
 
-Run standalone for a demo:  python -m opendive.overlay_qt --demo
+Demo:  python -m opendive.overlay_qt --demo
 """
 from __future__ import annotations
 
@@ -24,36 +24,26 @@ import sys
 import threading
 import time
 
-from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import (QBrush, QColor, QFont, QFontMetrics, QGuiApplication, QLinearGradient, QPainter,
-                           QPainterPath, QPen, QRadialGradient, QRegion)
-from PySide6.QtWidgets import QApplication, QLineEdit, QWidget
+from PySide6.QtCore import (QEasingCurve, QEvent, QObject, QPointF, QRect, QRectF, Qt, QTimer, QUrl,
+                            QVariantAnimation, Signal)
+from PySide6.QtGui import (QAbstractTextDocumentLayout, QColor, QDesktopServices, QFontMetrics, QGuiApplication,
+                           QPainter, QPainterPath, QPalette, QPen, QRegion, QTextDocument)
+from PySide6.QtWidgets import QApplication, QLineEdit, QToolTip, QWidget
 
-STATES = {  # orb colour, label
-    "ready": ("#8b93a7", "Ready"),
-    "listening": ("#4da3ff", "Listening"),
-    "thinking": ("#a78bfa", "Thinking"),
-    "acting": ("#34d399", "Working"),
-    "paused": ("#fbbf24", "Paused: you're in control"),
-    "confirm": ("#f87171", "Confirm"),
-    "done": ("#34d399", "Done"),
-    "stopped": ("#f87171", "Stopped"),
-    "ask": ("#60a5fa", "Question"),
-}
-W, H, R, M = 340, 40, 20, 12     # pill width/height/radius, shadow margin
-WX, PAD, MAX_LINES = 460, 16, 14  # expanded card width, padding, most lines of text shown
+from . import config
+from .ui_style import DANGER, font
 
-
-def _c(hexstr: str, a: int = 255) -> QColor:
-    c = QColor(hexstr)
-    c.setAlpha(a)
-    return c
-
-
-def _mix(a: str, b: str, t: float) -> QColor:
-    ca, cb = QColor(a), QColor(b)
-    return QColor(round(ca.red() + (cb.red() - ca.red()) * t), round(ca.green() + (cb.green() - ca.green()) * t),
-                  round(ca.blue() + (cb.blue() - ca.blue()) * t))
+LABELS = {"ready": "Ready", "listening": "Listening", "thinking": "Thinking", "acting": "Working",
+          "paused": "Paused · you're in control", "confirm": "Confirm", "done": "Done", "stopped": "Stopped",
+          "ask": "Question"}
+STATES = set(LABELS)
+W, H, R, M = 336, 40, 20, 16      # pill width / height / radius, shadow margin
+WX, PAD = 448, 18                 # card width, card padding
+CARD_R = 18
+SURFACE = QColor(12, 12, 13, 240)
+HAIR = QColor(255, 255, 255, 26)
+TEXT = QColor(255, 255, 255, 235)
+TEXT_2 = QColor(255, 255, 255, 140)
 
 
 def _has_compositor() -> bool:
@@ -71,6 +61,13 @@ def _has_compositor() -> bool:
         return True
 
 
+def _plain(md: str) -> str:
+    """Markdown → one plain line (for the collapsed pill)."""
+    d = QTextDocument()
+    d.setMarkdown(str(md))
+    return " ".join(d.toPlainText().split())
+
+
 def _flags(click_through: bool = False):
     f = (Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowDoesNotAcceptFocus
          | Qt.NoDropShadowWindowHint)
@@ -81,77 +78,100 @@ def _flags(click_through: bool = False):
     return f
 
 
+def _out(line: str):
+    sys.stdout.write(line + "\n")
+    sys.stdout.flush()
+
+
 class Bus(QObject):
     cmd = Signal(dict)
 
 
 class Hud(QWidget):
-    """A compact one-line pill: status dot · (waveform while you talk) · text · stop.
+    _offset = QPointF(0, 0)          # where the drawn shape sits while a resize animates
 
-    It grows into a card to show a long final message, or a question with answer options
-    and a text box. Drag it anywhere."""
-
-    def __init__(self, composited: bool):
+    def __init__(self, composited: bool, settings: dict | None = None):
         super().__init__(None, _flags())
         self.composited = composited
+        self.cfg = settings if settings is not None else config.load().get("hud", {})
+        self.calm = bool(self.cfg.get("reduce_motion"))
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
         self.setFocusPolicy(Qt.NoFocus)
         self.setMouseTracking(True)
-        self.pw, self.ph = W, H
-        self.resize(W + 2 * M, H + 2 * M)
-        geo = QGuiApplication.primaryScreen().availableGeometry()
-        self.move(geo.x() + (geo.width() - self.width()) // 2, geo.y() + geo.height() - self.height() - 6)
-        base = QFont(QApplication.font())
-        self.f_main = QFont(base); self.f_main.setPointSizeF(10); self.f_main.setWeight(QFont.DemiBold)
-        self.f_body = QFont(base); self.f_body.setPointSizeF(10.5)
-        self.f_chip = QFont(base); self.f_chip.setPointSizeF(9.5); self.f_chip.setWeight(QFont.DemiBold)
-        self.state, self.you, self.you_t, self.agent = "ready", "", 0.0, ""
+        self.f_text = font(9.75, 500)
+        self.f_label = font(8.5, 600)
+        self.f_body = font(10.25, 400)
+        self.f_chip = font(9.5, 500)
+        pal = QApplication.palette()           # Markdown links take their colour from here
+        pal.setColor(QPalette.Link, QColor("#FFFFFF"))
+        QApplication.setPalette(pal)
+        self.doc = QTextDocument(self)
+        self.doc.setDefaultFont(self.f_body)
+        self.doc.setDocumentMargin(0)
+        self.doc.setDefaultStyleSheet("a { color: #FFFFFF; text-decoration: underline; }")
+
+        self.state, self.text = "ready", ""
         self.level, self.level_t = 0.0, 0.0
-        self.conf_end, self.conf_len = 0.0, 1.0
-        self.hover = None                    # "btn" | ("opt", i) | None
-        self.t0 = time.monotonic()
         self.levels = [0.0] * 4
-        # expanded card
+        self.conf_end, self.conf_len = 0.0, 1.0
+        self.hover = None
+        self.t0 = time.monotonic()
         self.expanded, self.body, self.options = False, "", []
         self.opt_rects: list[QRectF] = []
         self.body_rect = QRectF()
-        self.drag_off = None
-        self.drag_moved = False
+        self.drag_off, self.drag_moved = None, False
         self._typing = False
+        self._anim = None
+
         self.edit = QLineEdit(self)
-        self.edit.setPlaceholderText("Type your answer and press Enter")
+        self.edit.setPlaceholderText("Type an answer, then press Enter")
         self.edit.setFont(self.f_body)
-        self.edit.setStyleSheet("QLineEdit { background: rgba(255,255,255,16); color: #f3f5f9; border: 1px solid "
-                                "rgba(255,255,255,40); border-radius: 9px; padding: 4px 10px; }"
-                                "QLineEdit:focus { border: 1px solid #60a5fa; }")
-        self.edit.returnPressed.connect(self._submit_text)
+        self.edit.setAccessibleName("Your answer")
+        self.edit.setStyleSheet(
+            "QLineEdit { background: rgba(255,255,255,14); color: #FFFFFF; border: 1px solid rgba(255,255,255,40);"
+            " border-radius: 10px; padding: 5px 12px; selection-background-color: #FFFFFF; selection-color: #000000; }"
+            "QLineEdit:focus { border: 1px solid #FFFFFF; }")
+        self.edit.returnPressed.connect(lambda: self._answer(self.edit.text()))
         self.edit.installEventFilter(self)
         self.edit.hide()
+
+        self.pw, self.ph = W, H
+        self.resize(W + 2 * M, H + 2 * M)
+        self._place()
         self._apply_mask()
         t = QTimer(self)
         t.timeout.connect(self.update)
         t.start(33)
 
-    # -- geometry -------------------------------------------------------------------
+    # ---------------------------------------------------------------- geometry
+    def _place(self):
+        scr = QGuiApplication.primaryScreen().availableGeometry()
+        pos = self.cfg.get("position") if self.cfg.get("remember_position", True) else None
+        if pos and scr.contains(QRect(int(pos[0]), int(pos[1]), W, H)):
+            self.move(int(pos[0]) - M, int(pos[1]) - M)
+        else:
+            self.move(scr.x() + (scr.width() - self.width()) // 2, scr.bottom() - self.height() - 4)
+
     @property
     def pill(self) -> QRectF:
         return QRectF(M, M, self.pw, self.ph)
 
     @property
     def radius(self) -> float:
-        return R if not self.expanded else 18
+        return CARD_R if self.expanded else R
 
     @property
     def btn(self) -> QRectF:
-        d = H - 14
-        return QRectF(M + self.pw - d - 7, M + 7, d, d)
+        d = 28
+        return QRectF(M + self.pw - d - 6, M + (H - d) / 2, d, d)
 
     def report_geometry(self):
-        """Tell the agent where the pill is, so screen-change detection can ignore it."""
+        """Tell the agent where the pill is (change detection ignores it; tests click options)."""
         g = self.geometry()
-        sys.stdout.write(f"geom {g.x() + M} {g.y() + M} {self.pw} {self.ph}\n")
-        sys.stdout.flush()
+        _out(f"geom {g.x() + M} {g.y() + M} {self.pw} {self.ph}")
+        _out("opts " + json.dumps([[round(g.x() + r.x()), round(g.y() + r.y()), round(r.width()), round(r.height())]
+                                   for r in self.opt_rects]))
 
     def showEvent(self, e):
         super().showEvent(e)
@@ -163,81 +183,135 @@ class Hud(QWidget):
             path.addRoundedRect(self.pill, self.radius, self.radius)
             self.setMask(QRegion(path.toFillPolygon().toPolygon()))
 
+    def _content_size(self):
+        if not self.expanded:
+            return W, H
+        inner = WX - 2 * PAD
+        self.doc.setTextWidth(inner)
+        scr_h = QGuiApplication.primaryScreen().availableGeometry().height()
+        body_h = min(self.doc.size().height(), scr_h * 0.6)
+        y = H + 2
+        self.body_rect = QRectF(M + PAD, M + y, inner, body_h)
+        y += body_h + 14
+        self.opt_rects = []
+        if self.options:
+            fc = QFontMetrics(self.f_chip)
+            x = PAD
+            for o in self.options:
+                w = min(inner, fc.horizontalAdvance(o) + 28)
+                if x + w > WX - PAD and x > PAD:
+                    x, y = PAD, y + 38
+                self.opt_rects.append(QRectF(M + x, M + y, w, 30))
+                x += w + 8
+            y += 30 + 12
+        if self.state == "ask":
+            self.edit.setGeometry(int(M + PAD), int(M + y), int(inner), 34)
+            y += 34 + 14
+        return WX, y
+
     def _relayout(self):
-        """Size the pill for its content; keep the edge nearest the screen edge in place."""
-        if self.expanded:
-            pw = WX
-            inner = pw - 2 * PAD
-            fm = QFontMetrics(self.f_body)
-            br = fm.boundingRect(0, 0, int(inner), 100000, int(Qt.TextWordWrap), self.body)
-            body_h = min(br.height(), fm.lineSpacing() * MAX_LINES)
-            y = H + 2
-            self.body_rect = QRectF(M + PAD, M + y, inner, body_h)
-            y += body_h + 12
-            self.opt_rects = []
-            if self.options:
-                fc = QFontMetrics(self.f_chip)
-                x = PAD
-                for o in self.options:
-                    w = min(inner, fc.horizontalAdvance(o) + 26)
-                    if x + w > pw - PAD and x > PAD:
-                        x, y = PAD, y + 34
-                    self.opt_rects.append(QRectF(M + x, M + y, w, 28))
-                    x += w + 8
-                y += 28 + 12
-            if self.state == "ask":
-                self.edit.setGeometry(int(M + PAD), int(M + y), int(inner), 32)
-                self.edit.show()
-                y += 32 + 12
-            else:
-                self.edit.hide()
-            ph = y
-        else:
-            pw, ph = W, H
-            self.opt_rects = []
-            self.edit.hide()
-            if self._typing:
-                self._set_typing(False)
+        pw, ph = self._content_size()
+        if not self.expanded and self._typing:
+            self._set_typing(False)
         if (pw, ph) == (self.pw, self.ph):
+            self.edit.setVisible(self.expanded and self.state == "ask")
+            self.report_geometry()
             return
+        self.edit.hide()                      # shown again once the card has its final size
         g = self.geometry()
-        scr = (self.screen() or QGuiApplication.primaryScreen()).availableGeometry()
+        scr = QGuiApplication.primaryScreen().availableGeometry()
         nw, nh = pw + 2 * M, ph + 2 * M
         nx = g.center().x() - nw // 2
-        ny = g.bottom() + 1 - nh if g.center().y() > scr.center().y() else g.y()
-        nx = max(scr.left(), min(nx, scr.right() - nw + 1))
-        ny = max(scr.top(), min(ny, scr.bottom() - nh + 1))
+        ny = g.bottom() + 1 - nh if g.center().y() > scr.center().y() else g.y()   # grow away from the edge
+        nx = max(scr.left() - M, min(nx, scr.right() - nw + M + 1))
+        ny = max(scr.top() - M, min(ny, scr.bottom() - nh + M + 1))
+        final = QRect(nx, ny, nw, nh)
+        if self._anim:
+            self._anim.stop()
+        if self.calm:
+            self._resize_to(pw, ph, final)
+            return
+        # Use the larger of the two windows while the drawn shape animates inside it.
+        growing = nw * nh >= g.width() * g.height()
+        canvas = final if growing else g
+        self.setGeometry(canvas)
+        sx, sy = g.x() - canvas.x(), g.y() - canvas.y()
+        ex, ey = nx - canvas.x(), ny - canvas.y()
+        w0, h0 = self.pw, self.ph
+        a = QVariantAnimation(self)
+        a.setDuration(200 if growing else 150)    # exits a little faster than entrances
+        a.setEasingCurve(QEasingCurve.OutCubic)
+        a.setStartValue(0.0)
+        a.setEndValue(1.0)
+
+        def step(v):
+            v = float(v)
+            self.pw, self.ph = round(w0 + (pw - w0) * v), round(h0 + (ph - h0) * v)
+            self._offset = QPointF(sx + (ex - sx) * v, sy + (ey - sy) * v)
+            self.update()
+
+        def finished():
+            self._offset = QPointF(0, 0)
+            self._resize_to(pw, ph, final)
+
+        a.valueChanged.connect(step)
+        a.finished.connect(finished)
+        self._anim = a
+        a.start()
+
+    def _resize_to(self, pw, ph, rect):
         self.pw, self.ph = pw, ph
-        self.setGeometry(nx, ny, nw, nh)
+        self.setGeometry(rect)
+        self._content_size()                  # child positions for the final window
+        self.edit.setVisible(self.expanded and self.state == "ask")
         self._apply_mask()
         self.report_geometry()
+        self.update()
 
     def _expand(self, body: str, options=()):
         self.expanded, self.body, self.options = True, body, list(options)
+        self.doc.setMarkdown(body)
+        self._style_doc()
         self._relayout()
+
+    def _style_doc(self):
+        """Underline links (white text alone wouldn't show they're links) and tighten list indents."""
+        from PySide6.QtGui import QTextCursor
+        self.doc.setIndentWidth(14)
+        block = self.doc.begin()
+        while block.isValid():
+            it = block.begin()
+            while not it.atEnd():
+                frag = it.fragment()
+                if frag.isValid() and frag.charFormat().isAnchor():
+                    cur = QTextCursor(self.doc)
+                    cur.setPosition(frag.position())
+                    cur.setPosition(frag.position() + frag.length(), QTextCursor.KeepAnchor)
+                    fmt = frag.charFormat()
+                    fmt.setFontUnderline(True)
+                    fmt.setForeground(QColor("#FFFFFF"))
+                    cur.setCharFormat(fmt)
+                it += 1
+            block = block.next()
 
     def _collapse(self):
         if self.expanded:
             self.expanded, self.body, self.options = False, "", []
+            self.opt_rects = []
             self._relayout()
 
-    # -- answering --------------------------------------------------------------------
+    # ---------------------------------------------------------------- answering
     def _answer(self, text: str):
         text = text.strip()
         if not text:
             return
-        sys.stdout.write("answer " + json.dumps(text) + "\n")
-        sys.stdout.flush()
+        _out("answer " + json.dumps(text))
         self.edit.clear()
-        self.you, self.you_t = text, time.monotonic()
         self.set_state("thinking", "")
         self._collapse()
 
-    def _submit_text(self):
-        self._answer(self.edit.text())
-
     def _set_typing(self, on: bool):
-        """The pill normally never takes keyboard focus; only while you type an answer."""
+        """The pill never takes keyboard focus, except while you type an answer."""
         if on == self._typing:
             return
         self._typing = on
@@ -256,11 +330,11 @@ class Hud(QWidget):
             self._set_typing(True)
         return False
 
-    # -- state ----------------------------------------------------------------------
+    # ---------------------------------------------------------------- protocol
     def set_state(self, state, text=None):
         self.state = state if state in STATES else "ready"
         if text is not None:
-            self.agent = text
+            self.text = text
 
     def handle(self, cmd: dict):
         op = cmd.get("op")
@@ -269,51 +343,57 @@ class Hud(QWidget):
             return
         if op == "state":
             st = cmd.get("state", "ready")
-            self.set_state(st, cmd.get("text"))
-            text = " ".join(str(self.agent).split())
-            room = W - 36 - (H - 14) - 22
-            if st in ("done", "stopped") and QFontMetrics(self.f_main).horizontalAdvance(text) > room:
-                self._expand(text)           # long final message: show all of it
+            raw = str(cmd.get("text") or "")
+            self.set_state(st, _plain(raw) if cmd.get("text") is not None else None)
+            room = self.btn.left() - (M + 40) - 10
+            if st == "done" and raw and ("\n" in raw.strip() or _plain(raw) != raw.strip()
+                                         or QFontMetrics(self.f_text).horizontalAdvance(self.text) > room):
+                self._expand(raw.strip())    # the final summary: all of it, formatted
             else:
                 self._collapse()
         elif op == "ask":
-            self.set_state("ask", cmd.get("text", ""))
-            self._expand(" ".join(str(cmd.get("text", "")).split()), [str(o) for o in cmd.get("options", [])][:6])
-        elif op == "you":
-            self.you, self.you_t = cmd.get("text", ""), time.monotonic()
-            if self.state in ("ready", "done", "stopped", "ask"):
-                self.set_state("listening" if self.state != "ask" else "thinking", "")
-            self._collapse()
+            self.set_state("ask", _plain(cmd.get("text", "")))
+            self._expand(str(cmd.get("text", "")).strip(), [str(o) for o in cmd.get("options", [])][:6])
+        elif op == "you":                     # you spoke or typed: never echoed back
+            if self.state in ("ready", "done", "stopped"):
+                self.set_state("listening", "")
+                self._collapse()
         elif op == "agent":
-            self.agent = cmd.get("text", "")
+            self.text = _plain(cmd.get("text", ""))
         elif op == "level":
             self.level, self.level_t = float(cmd.get("v", 0)), time.monotonic()
         elif op == "ring":
             x, y = float(cmd["x"]), float(cmd["y"])
             if self.frameGeometry().adjusted(-12, -12, 12, 12).contains(int(x), int(y)):
-                self._dodge()                 # never sit on top of what the agent is about to click
-            Ring(x, y, cmd.get("color", "#7c9cff"), self.composited)
+                self._dodge()                 # never sit on what the agent is about to click
+            Ring(x, y, self.composited, self.calm)
         elif op == "confirm":
             self.conf_len = float(cmd.get("seconds", 3))
             self.conf_end = time.monotonic() + self.conf_len
-            self.set_state("confirm", cmd.get("text", ""))
+            self.set_state("confirm", _plain(cmd.get("text", "")))
             self._collapse()
         self.raise_()
 
     def _dodge(self):
-        geo = QGuiApplication.primaryScreen().availableGeometry()
-        top = geo.y() + 6
-        bottom = geo.y() + geo.height() - self.height() - 6
-        self.move(self.x(), top if self.y() > geo.center().y() else bottom)
+        scr = QGuiApplication.primaryScreen().availableGeometry()
+        top, bottom = scr.top() - M + 8, scr.bottom() - self.height() + M - 8
+        self.move(self.x(), top if self.y() > scr.center().y() - self.height() // 2 else bottom)
         self.report_geometry()
 
-    # -- input ------------------------------------------------------------------------
+    # ---------------------------------------------------------------- input
+    def _link_at(self, pos) -> str:
+        if self.expanded and self.body_rect.contains(pos):
+            return self.doc.documentLayout().anchorAt(pos - self.body_rect.topLeft())
+        return ""
+
     def _hit(self, pos):
-        if self.btn.adjusted(-4, -4, 4, 4).contains(pos):
+        if self.btn.adjusted(-6, -6, 6, 6).contains(pos):
             return "btn"
         for i, r in enumerate(self.opt_rects):
             if r.contains(pos):
                 return ("opt", i)
+        if self._link_at(pos):
+            return "link"
         return None
 
     def mouseMoveEvent(self, e):
@@ -321,8 +401,12 @@ class Hud(QWidget):
             self.move(e.globalPosition().toPoint() - self.drag_off)
             self.drag_moved = True
             return
-        self.hover = self._hit(e.position())
-        self.setCursor(Qt.PointingHandCursor if self.hover else Qt.OpenHandCursor)
+        hit = self._hit(e.position())
+        if hit != self.hover and hit == "btn":
+            closing = self.expanded and self.state in ("done", "stopped")
+            QToolTip.showText(e.globalPosition().toPoint(), "Close" if closing else "Stop  (Esc Esc)", self)
+        self.hover = hit
+        self.setCursor(Qt.PointingHandCursor if hit else Qt.OpenHandCursor)
 
     def leaveEvent(self, e):
         self.hover = None
@@ -332,167 +416,212 @@ class Hud(QWidget):
             return
         hit = self._hit(e.position())
         if hit == "btn":
-            if self.state in ("done", "stopped") and self.expanded:
-                self._collapse()             # the × on a finished message just closes it
+            if self.expanded and self.state in ("done", "stopped"):
+                self.set_state("ready", "")
+                self._collapse()             # close a finished message
                 return
-            sys.stdout.write("stop\n")
-            sys.stdout.flush()
+            _out("stop")
             self.set_state("stopped", "Stopping…")
             self._collapse()
-            return
-        if isinstance(hit, tuple):
+        elif isinstance(hit, tuple):
             self._answer(self.options[hit[1]])
-            return
-        if self.pill.contains(e.position()):  # anywhere else on the pill: drag it
+        elif hit == "link":
+            QDesktopServices.openUrl(QUrl(self._link_at(e.position())))
+        elif self.pill.contains(e.position()):
             self.drag_off = e.globalPosition().toPoint() - self.frameGeometry().topLeft()
             self.drag_moved = False
             self.setCursor(Qt.ClosedHandCursor)
 
     def mouseReleaseEvent(self, e):
-        if self.drag_off is not None:
-            self.drag_off = None
-            self.setCursor(Qt.OpenHandCursor)
-            if self.drag_moved:
-                self.report_geometry()
+        if self.drag_off is None:
+            return
+        self.drag_off = None
+        self.setCursor(Qt.OpenHandCursor)
+        if self.drag_moved:
+            self.report_geometry()
+            if self.cfg.get("remember_position", True):
+                g = self.geometry()
+                try:
+                    config.update(hud={"position": [g.x() + M, g.y() + M]})
+                except OSError:
+                    pass
 
-    # -- painting -----------------------------------------------------------------------
+    # ---------------------------------------------------------------- painting
+    def _glyph(self, p: QPainter, c: QPointF, st: str, t: float):
+        """One monochrome glyph per state, so state never depends on colour alone."""
+        white = QColor(255, 255, 255)
+        p.setBrush(Qt.NoBrush)
+        if st == "ready":
+            p.setPen(QPen(QColor(255, 255, 255, 150), 1.6))
+            p.drawEllipse(c, 5, 5)
+        elif st == "listening":
+            live = self.level if time.monotonic() - self.level_t < 0.5 else 0.0
+            for i in range(4):
+                target = live * (0.45 + 0.55 * abs(math.sin(t * 6.3 + i * 1.7)))
+                self.levels[i] += (target - self.levels[i]) * 0.4
+            p.setPen(Qt.NoPen)
+            p.setBrush(white)
+            for i, lv in enumerate(self.levels):
+                idle = 0.0 if self.calm else 0.12 + 0.1 * math.sin(t * 3 + i)
+                h = 3 + 11 * max(lv, idle)
+                p.drawRoundedRect(QRectF(c.x() - 7.5 + i * 4.3, c.y() - h / 2, 2.4, h), 1.2, 1.2)
+        elif st == "thinking":
+            p.setPen(QPen(QColor(255, 255, 255, 50), 1.8))
+            p.drawEllipse(c, 6, 6)
+            p.setPen(QPen(white, 1.8, Qt.SolidLine, Qt.RoundCap))
+            start = 90 if self.calm else -int((t * 360 * 1.1) % 360)
+            p.drawArc(QRectF(c.x() - 6, c.y() - 6, 12, 12), start * 16, 100 * 16)
+        elif st == "acting":
+            p.setPen(Qt.NoPen)
+            if not self.calm:                 # a soft ripple, like the click rings
+                k = (t * 1.2) % 1.0
+                p.setBrush(QColor(255, 255, 255, int(90 * (1 - k))))
+                p.drawEllipse(c, 3.5 + 6 * k, 3.5 + 6 * k)
+            p.setBrush(white)
+            p.drawEllipse(c, 3.5, 3.5)
+        elif st == "paused":
+            p.setPen(Qt.NoPen)
+            p.setBrush(white)
+            p.drawRoundedRect(QRectF(c.x() - 4.5, c.y() - 5, 3, 10), 1, 1)
+            p.drawRoundedRect(QRectF(c.x() + 1.5, c.y() - 5, 3, 10), 1, 1)
+        elif st == "confirm":
+            pulse = 1.0 if self.calm else 0.5 + 0.5 * math.sin(t * 2 * math.pi)
+            p.setPen(Qt.NoPen)
+            red = QColor(DANGER)
+            red.setAlpha(int(70 * pulse))
+            p.setBrush(red)
+            p.drawEllipse(c, 8, 8)
+            p.setBrush(QColor(DANGER))
+            p.drawEllipse(c, 4, 4)
+        elif st == "ask":
+            p.setPen(QPen(white, 1.5))
+            p.drawEllipse(c, 7, 7)
+            p.setFont(font(8, 700))
+            p.drawText(QRectF(c.x() - 7, c.y() - 7.5, 14, 14), Qt.AlignCenter, "?")
+        elif st == "done":
+            p.setPen(QPen(white, 1.9, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            path = QPainterPath(QPointF(c.x() - 5, c.y()))
+            path.lineTo(c.x() - 1.5, c.y() + 3.5)
+            path.lineTo(c.x() + 5.5, c.y() - 4)
+            p.drawPath(path)
+        elif st == "stopped":
+            p.setPen(Qt.NoPen)
+            p.setBrush(white)
+            p.drawRoundedRect(QRectF(c.x() - 4, c.y() - 4, 8, 8), 1.5, 1.5)
+
     def paintEvent(self, _):
         now = time.monotonic()
         t = now - self.t0
         st = self.state
         if st == "confirm" and now >= self.conf_end:
             st = self.state = "acting"
-        speed = {"listening": 1.1, "thinking": 2.0, "acting": 2.8, "confirm": 4.0, "ask": 1.0}.get(st, 0.5)
-        pulse = 0.5 + 0.5 * math.sin(t * speed * math.pi)
-        busy = st in ("listening", "thinking", "acting", "confirm", "ask")
-
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.TextAntialiasing)
+        p.translate(self._offset)
         pill, rad = self.pill, self.radius
-        cy = pill.top() + H / 2              # the header row
 
-        if self.composited:                   # soft shadow
+        if self.composited:                   # soft, low shadow
             p.setPen(Qt.NoPen)
             for i in range(M, 0, -2):
-                p.setBrush(QColor(0, 0, 0, int(40 * (1 - i / M) ** 2)))
-                p.drawRoundedRect(pill.adjusted(-i, -i + 3, i, i + 3), rad + i, rad + i)
-
-        g = QLinearGradient(pill.topLeft(), pill.bottomLeft())
-        g.setColorAt(0, QColor(32, 35, 46, 242))
-        g.setColorAt(1, QColor(17, 19, 26, 242))
-        p.setBrush(QBrush(g))
-        if st == "confirm":
-            border = _mix("#343a4c", "#f87171", pulse)
-        elif st == "ask":
-            border = _mix("#343a4c", "#60a5fa", 0.4 + 0.3 * pulse)
-        else:
-            border = QColor(255, 255, 255, 24)
-        p.setPen(QPen(border, 1.5 if st in ("confirm", "ask") else 1.0))
+                p.setBrush(QColor(0, 0, 0, int(34 * (1 - i / M) ** 2)))
+                p.drawRoundedRect(pill.adjusted(-i, -i + 4, i, i + 4), rad + i, rad + i)
+        p.setPen(Qt.NoPen)
+        p.setBrush(SURFACE)
         p.drawRoundedRect(pill, rad, rad)
+        border = QColor(DANGER) if st == "confirm" else QColor(HAIR)
+        if st == "confirm":
+            border.setAlpha(140)
+        p.setPen(QPen(border, 1))
+        p.setBrush(Qt.NoBrush)
+        p.drawRoundedRect(pill.adjusted(0.5, 0.5, -0.5, -0.5), rad, rad)
+        p.setPen(QPen(QColor(255, 255, 255, 14), 1))          # a hairline highlight on top
+        p.drawLine(QPointF(pill.left() + rad, pill.top() + 1.5), QPointF(pill.right() - rad, pill.top() + 1.5))
 
-        # status dot with a soft glow
-        color, label = STATES[st]
-        orb_c = _mix("#a78bfa", "#60a5fa", pulse) if st == "thinking" else QColor(color)
-        cx = pill.left() + 20
-        r = 5.5 + (1.3 * pulse if busy else 0.0)
-        if st != "ready":
-            glow = QRadialGradient(QPointF(cx, cy), r * 2.4)
-            gc = QColor(orb_c); gc.setAlpha(int(100 * (0.5 + 0.5 * pulse)))
-            glow.setColorAt(0, gc)
-            glow.setColorAt(1, QColor(orb_c.red(), orb_c.green(), orb_c.blue(), 0))
-            p.setPen(Qt.NoPen); p.setBrush(QBrush(glow))
-            p.drawEllipse(QPointF(cx, cy), r * 2.4, r * 2.4)
-        p.setPen(Qt.NoPen); p.setBrush(orb_c)
-        p.drawEllipse(QPointF(cx, cy), r, r)
+        cy = pill.top() + H / 2
+        self._glyph(p, QPointF(pill.left() + 22, cy), st, t)
+        tx = pill.left() + 40
+        maxw = self.btn.left() - tx - 10
 
-        tx = pill.left() + 36
-        if not self.expanded:
-            # waveform, only while there's sound
-            live = self.level if now - self.level_t < 0.5 else 0.0
-            for i in range(len(self.levels)):
-                target = live * (0.45 + 0.55 * abs(math.sin(t * 6.3 + i * 1.7)))
-                self.levels[i] += (target - self.levels[i]) * 0.4
-            if max(self.levels) > 0.03:
-                for i, lv in enumerate(self.levels):
-                    hgt = 4 + 18 * lv
-                    p.setBrush(_mix("#3b4357", "#5fb0ff", min(1.0, 0.3 + lv * 1.6)))
-                    p.drawRoundedRect(QRectF(tx + i * 5, cy - hgt / 2, 3, hgt), 1.5, 1.5)
-                tx += 26
-
-        # header text (one line)
-        suffix = ""
-        if self.expanded:
-            text, col = label, "#aab2c3"
-        elif st == "confirm":
-            text, col, suffix = self.agent, "#ffdada", "  ·  Esc cancels"
-        elif self.you and now - self.you_t < 6:
-            text, col = f"“{self.you}”", "#f3f5f9"
+        if self.expanded:                     # card: a small label in the header, the body below
+            p.setFont(self.f_label)
+            p.setPen(TEXT_2)
+            p.drawText(QRectF(tx, pill.top(), maxw, H), Qt.AlignVCenter | Qt.AlignLeft, LABELS[st].upper())
+            if not self._anim or self._anim.state() != QVariantAnimation.Running:
+                p.save()
+                p.translate(self.body_rect.topLeft())
+                ctx = QAbstractTextDocumentLayout.PaintContext()
+                ctx.palette.setColor(QPalette.Text, TEXT)
+                ctx.palette.setColor(QPalette.Link, QColor("#FFFFFF"))
+                ctx.clip = QRectF(0, 0, self.body_rect.width(), self.body_rect.height())
+                p.setClipRect(ctx.clip)
+                self.doc.documentLayout().draw(p, ctx)
+                p.restore()
+                p.setFont(self.f_chip)
+                for i, (o, rr) in enumerate(zip(self.options, self.opt_rects)):
+                    hov = self.hover == ("opt", i)
+                    p.setPen(QPen(QColor(255, 255, 255, 255 if hov else 70), 1))
+                    p.setBrush(QColor(255, 255, 255) if hov else QColor(255, 255, 255, 10))
+                    p.drawRoundedRect(rr.adjusted(0.5, 0.5, -0.5, -0.5), 15, 15)
+                    p.setPen(QColor(0, 0, 0) if hov else TEXT)      # inverts on hover
+                    p.drawText(rr, Qt.AlignCenter,
+                               QFontMetrics(self.f_chip).elidedText(o, Qt.ElideRight, int(rr.width() - 18)))
         else:
-            text = self.agent or ("OpenDive · ready" if st == "ready" else label)
-            col = "#f3f5f9" if self.agent else "#aab2c3"
-        p.setFont(self.f_main)
-        p.setPen(QColor(col))
-        maxw = self.btn.left() - tx - 8
-        fm = QFontMetrics(self.f_main)
-        mode = Qt.ElideLeft if text.startswith("“") else Qt.ElideRight
-        sw = fm.horizontalAdvance(suffix)
-        shown = fm.elidedText(" ".join(str(text).split()), mode, int(maxw - sw))
-        p.drawText(QRectF(tx, pill.top(), maxw, H), Qt.AlignVCenter | Qt.AlignLeft, shown)
-        if suffix:
-            p.setPen(QColor("#fca5a5"))
-            p.drawText(QRectF(tx + fm.horizontalAdvance(shown), pill.top(), sw, H), Qt.AlignVCenter | Qt.AlignLeft, suffix)
+            fm = QFontMetrics(self.f_text)
+            p.setFont(self.f_text)
+            if st == "confirm":
+                suffix = "  Esc cancels"
+                sw = fm.horizontalAdvance(suffix)
+                shown = fm.elidedText(self.text or "Confirm", Qt.ElideRight, int(maxw - sw))
+                p.setPen(TEXT)
+                p.drawText(QRectF(tx, pill.top(), maxw, H), Qt.AlignVCenter | Qt.AlignLeft, shown)
+                p.setPen(QColor(DANGER).lighter(130))
+                p.drawText(QRectF(tx + fm.horizontalAdvance(shown), pill.top(), sw, H),
+                           Qt.AlignVCenter | Qt.AlignLeft, suffix)
+                frac = max(0.0, self.conf_end - now) / max(0.01, self.conf_len)
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(DANGER))
+                p.drawRoundedRect(QRectF(pill.left() + R, pill.bottom() - 3, (self.pw - 2 * R) * frac, 1.5), 0.75, 0.75)
+            else:
+                text = self.text or LABELS[st]
+                p.setPen(TEXT if self.text else TEXT_2)
+                p.drawText(QRectF(tx, pill.top(), maxw, H), Qt.AlignVCenter | Qt.AlignLeft,
+                           fm.elidedText(text, Qt.ElideRight, int(maxw)))
 
-        if self.expanded:
-            p.setFont(self.f_body)
-            p.setPen(QColor("#eef1f6"))
-            p.drawText(self.body_rect, int(Qt.TextWordWrap | Qt.AlignLeft | Qt.AlignTop), self.body)
-            p.setFont(self.f_chip)
-            for i, (o, rr) in enumerate(zip(self.options, self.opt_rects)):
-                hov = self.hover == ("opt", i)
-                p.setPen(QPen(QColor(96, 165, 250, 200 if hov else 110), 1))
-                p.setBrush(QColor(96, 165, 250, 70 if hov else 28))
-                p.drawRoundedRect(rr, 14, 14)
-                p.setPen(QColor("#e8f1ff"))
-                p.drawText(rr, Qt.AlignCenter, QFontMetrics(self.f_chip).elidedText(o, Qt.ElideRight, int(rr.width() - 16)))
-
-        # top-right button: stop (working) or close (finished message)
+        # top-right: Stop while working, × on a finished card
         b = self.btn
         hov = self.hover == "btn"
         closing = self.expanded and st in ("done", "stopped")
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(248, 113, 113, 60) if hov and not closing else QColor(255, 255, 255, 40 if hov else 22))
+        p.setBrush(QColor(255, 255, 255) if hov else QColor(255, 255, 255, 18))
         p.drawEllipse(b)
+        ink = QColor(0, 0, 0) if hov else QColor(255, 255, 255, 230)
+        c = b.center()
         if closing:
-            p.setPen(QPen(QColor("#e6e9f0"), 1.6, Qt.SolidLine, Qt.RoundCap))
-            c = b.center()
-            p.drawLine(QPointF(c.x() - 4, c.y() - 4), QPointF(c.x() + 4, c.y() + 4))
-            p.drawLine(QPointF(c.x() + 4, c.y() - 4), QPointF(c.x() - 4, c.y() + 4))
+            p.setPen(QPen(ink, 1.5, Qt.SolidLine, Qt.RoundCap))
+            p.drawLine(QPointF(c.x() - 3.5, c.y() - 3.5), QPointF(c.x() + 3.5, c.y() + 3.5))
+            p.drawLine(QPointF(c.x() + 3.5, c.y() - 3.5), QPointF(c.x() - 3.5, c.y() + 3.5))
         else:
-            p.setBrush(QColor("#fca5a5") if hov else QColor("#e6e9f0"))
-            p.drawRoundedRect(QRectF(b.center().x() - 4, b.center().y() - 4, 8, 8), 1.5, 1.5)
-
-        if st == "confirm":                   # countdown
-            frac = max(0.0, self.conf_end - now) / max(0.01, self.conf_len)
-            p.setPen(Qt.NoPen)
-            p.setBrush(QColor("#f87171"))
-            p.drawRoundedRect(QRectF(pill.left() + R, pill.bottom() - 4, (self.pw - 2 * R) * frac, 2), 1, 1)
+            p.setBrush(ink)
+            p.drawRoundedRect(QRectF(c.x() - 3.75, c.y() - 3.75, 7.5, 7.5), 1.5, 1.5)
         p.end()
 
 
 class Ring(QWidget):
-    """A ripple around a click target. Input-transparent; deletes itself after the animation."""
+    """A ring around a click target: white with a dark edge, so it shows on any background."""
+
     live: list = []
 
-    def __init__(self, x: float, y: float, color: str, composited: bool):
+    def __init__(self, x: float, y: float, composited: bool, calm: bool = False):
         super().__init__(None, _flags(click_through=True))
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
         self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
-        self.size_ = 84
+        self.size_ = 80
         self.resize(self.size_, self.size_)
         self.move(int(x - self.size_ / 2), int(y - self.size_ / 2))
-        self.color, self.composited, self.t0, self.dur = QColor(color), composited, time.monotonic(), 0.45
+        self.composited, self.calm, self.t0 = composited, calm, time.monotonic()
+        self.dur = 0.5 if calm else 0.42
         Ring.live.append(self)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._tick)
@@ -502,11 +631,11 @@ class Ring(QWidget):
 
     def _geom(self):
         t = min(1.0, (time.monotonic() - self.t0) / self.dur)
-        e = 1 - (1 - t) ** 3
-        return t, 6 + 28 * e, max(1.5, 4 * (1 - t))
+        r = 16 if self.calm else 7 + 22 * (1 - (1 - t) ** 3)
+        return t, r
 
     def _tick(self):
-        t, r, w = self._geom()
+        t, r = self._geom()
         if t >= 1:
             self.timer.stop()
             self.close()
@@ -515,26 +644,23 @@ class Ring(QWidget):
             return
         if not self.composited:
             c = self.size_ / 2
-            outer = QRegion(int(c - r - w / 2), int(c - r - w / 2), int(2 * r + w), int(2 * r + w), QRegion.Ellipse)
-            inner = QRegion(int(c - r + w / 2), int(c - r + w / 2), int(max(1, 2 * r - w)), int(max(1, 2 * r - w)),
+            outer = QRegion(int(c - r - 3), int(c - r - 3), int(2 * r + 6), int(2 * r + 6), QRegion.Ellipse)
+            inner = QRegion(int(c - r + 3), int(c - r + 3), int(max(1, 2 * r - 6)), int(max(1, 2 * r - 6)),
                             QRegion.Ellipse)
-            dot = QRegion(int(c - 4), int(c - 4), 8, 8, QRegion.Ellipse)
-            self.setMask(outer.subtracted(inner).united(dot))
+            self.setMask(outer.subtracted(inner))
         self.update()
 
     def paintEvent(self, _):
-        t, r, w = self._geom()
+        t, r = self._geom()
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         c = QPointF(self.size_ / 2, self.size_ / 2)
-        col = QColor(self.color)
-        col.setAlpha(int(255 * (1 - t * 0.85)))
-        p.setPen(QPen(col, w))
+        a = 1 - t * 0.8
         p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QColor(0, 0, 0, int(110 * a)), 4))
         p.drawEllipse(c, r, r)
-        p.setPen(Qt.NoPen)
-        p.setBrush(col)
-        p.drawEllipse(c, 4, 4)
+        p.setPen(QPen(QColor(255, 255, 255, int(255 * a)), 2))
+        p.drawEllipse(c, r, r)
         p.end()
 
 
@@ -542,7 +668,8 @@ def _die_with_parent():
     """Linux: get SIGTERM when the agent process dies, even if it was killed hard."""
     if sys.platform.startswith("linux"):
         try:
-            import ctypes, signal
+            import ctypes
+            import signal
             ctypes.CDLL("libc.so.6", use_errno=True).prctl(1, signal.SIGTERM)  # PR_SET_PDEATHSIG
         except Exception:
             pass
@@ -559,15 +686,15 @@ def main():  # pragma: no cover - GUI
 
     if "--demo" in sys.argv:
         script = [(0.8, {"op": "state", "state": "listening"}),
-                  (1.6, {"op": "you", "text": "open the browser and search for the weather in Paris"}),
-                  (2.6, {"op": "state", "state": "thinking", "text": "Planning…"}),
-                  (3.4, {"op": "state", "state": "acting", "text": "Clicking 'Search'"}),
-                  (3.5, {"op": "ring", "x": 500, "y": 300}),
-                  (4.6, {"op": "confirm", "text": "Send the message to Dana?", "seconds": 3}),
-                  (8.0, {"op": "state", "state": "done", "text": "Sent: “Meeting moved to 3pm”"})]
+                  (2.0, {"op": "state", "state": "thinking", "text": "Looking at the screen…"}),
+                  (3.0, {"op": "state", "state": "acting", "text": "Clicking ‘Search’"}),
+                  (3.1, {"op": "ring", "x": 500, "y": 300}),
+                  (4.4, {"op": "ask", "text": "Which one should I **star**?", "options": ["yazi", "xplr", "nnn"]}),
+                  (7.0, {"op": "confirm", "text": "Send the message to Dana?", "seconds": 3}),
+                  (10.5, {"op": "state", "state": "done", "text": "Sent.\n\n- **To:** Dana\n- **Text:** Meeting moved to 3pm"})]
         for delay, cmd in script:
             QTimer.singleShot(int(delay * 1000), lambda c=cmd: hud.handle(c))
-        QTimer.singleShot(11000, app.quit)
+        QTimer.singleShot(14000, app.quit)
     else:
         def reader():
             if hasattr(sys.stdin, "reconfigure"):

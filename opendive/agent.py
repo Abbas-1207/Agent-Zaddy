@@ -41,7 +41,8 @@ Reply ONLY with JSON objects, one per line. No prose, no code fences. Actions:
 {{"a":"say","text":"..."}}                      short on-screen message to the user
 {{"a":"look"}}                                   end this turn and get fresh frames
 {{"a":"ask","text":"question","options":["choice 1","choice 2"]}}   ask the user and wait for the answer
-{{"a":"done","text":"summary"}}                 the request is finished (put the answer here if they asked a question)
+{{"a":"done","text":"summary"}}                 the request is finished (put the answer here if they asked a question;
+                                                short Markdown is fine: **bold**, lists, `code`, [links](url))
 {heard}
 Rules:
 - {coord_rule}
@@ -197,6 +198,7 @@ class Agent:
         self.tx = transcript or NullTranscript()
         self.idle_state = idle_state
         self._chunk_break = False
+        self.answer_timeout = 900.0           # how long a question waits for the user
         self.goal: list[str] = []
         self.history: list[dict] = []
         self.recent_typed = ""
@@ -393,7 +395,6 @@ class Agent:
         if first:
             self.goal.append(first)
             self.tx.user(first, "typed")
-            self.ov.you(first)
         last_look = time.monotonic() - 5
         executed: list[str] = []
         steps = 0
@@ -415,8 +416,6 @@ class Agent:
                         st.t_end = time.monotonic(); return st
                     self.goal.append(item[1])
                     self.tx.user(item[1], source)
-                    if source != "voice":          # voice captions are already on the pill
-                        self.ov.you(item[1])
                 pending_inputs.append(item)
                 st.done = False
             if st.done or not (self.goal or pending_inputs):
@@ -517,7 +516,7 @@ class Agent:
                 self.log(f"❓ {q}" + (f"   [{' / '.join(opts)}]" if opts else "") + "   (answer on the pill or type it here)")
                 self.tx.agent(f"asked: {q}" + (f" (options: {', '.join(opts)})" if opts else ""))
                 self.ov.ask(q, opts)
-                answer = self._await_answer()
+                answer = self._await_answer(self.answer_timeout)
                 if answer is None:            # Stop, quit, or nobody answered
                     if self.x.stopped.is_set():
                         self._on_stop(st)

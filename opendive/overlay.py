@@ -40,6 +40,7 @@ class Overlay:
         self.on_answer = on_answer  # called with the text when the user answers a question on the pill
         self.stream = None          # a ScreenStream told to ignore the HUD (see attach)
         self.geom = None
+        self.option_rects: list = []  # screen rects of the answer options on the pill
         if not enabled:
             return
         env = {**os.environ, "DISPLAY": display} if display else None
@@ -75,6 +76,11 @@ class Overlay:
             elif line.startswith("answer ") and self.on_answer:
                 try:
                     self.on_answer(json.loads(line[7:]))
+                except json.JSONDecodeError:
+                    pass
+            elif line.startswith("opts "):
+                try:
+                    self.option_rects = json.loads(line[5:])
                 except json.JSONDecodeError:
                     pass
             elif line.startswith("geom "):
@@ -403,8 +409,7 @@ def _serve():  # pragma: no cover - GUI
         if op == "state":
             set_state(cmd.get("state", "ready"), cmd.get("text"))
         elif op == "you":
-            S["you"], S["you_t"], S["_you_shown"] = cmd.get("text", ""), time.monotonic(), True
-            redraw_text()
+            pass                              # the pill doesn't echo what you said
         elif op == "agent":
             S["agent"] = cmd.get("text", "")
             redraw_text()

@@ -51,7 +51,11 @@ def main(argv=None):
     p.add_argument("--no-overlay", dest="overlay", action="store_false")
     p.add_argument("--trace", default=None, help="directory to save per-step frames + actions")
     p.add_argument("-i", "--interactive", action="store_true", help="keep running; read more instructions from stdin")
+    from . import config
+    p.set_defaults(**config.cli_defaults())     # saved settings (from the app); flags still win
     args = p.parse_args(argv)
+    if not os.environ.get("OPENROUTER_API_KEY") and config.openrouter_key():
+        os.environ["OPENROUTER_API_KEY"] = config.openrouter_key()
     for stream in (sys.stdout, sys.stderr):      # Windows consoles default to cp1252: ✅ ⚠ 💬 would crash
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
@@ -155,8 +159,11 @@ def main(argv=None):
     if interactive or sys.stdin.isatty():
         def read_stdin():
             for line in sys.stdin:
-                if line.strip():
-                    inbox.put(("text", line.strip(), time.monotonic()))
+                line = line.strip()
+                if line == "/stop":               # stop the current task, keep the session
+                    ex.stopped.set()
+                elif line:
+                    inbox.put(("text", line, time.monotonic()))
             inbox.put(("text", "/quit", time.monotonic()))
         threading.Thread(target=read_stdin, daemon=True).start()
         if interactive:

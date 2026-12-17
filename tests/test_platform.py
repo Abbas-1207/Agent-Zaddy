@@ -72,14 +72,14 @@ def test_hud_renders_offscreen():
     from PySide6.QtGui import QImage
     app = QApplication.instance() or QApplication([])
     from opendive.overlay_qt import Hud
-    hud = Hud(composited=True)
+    hud = Hud(composited=True, settings={"reduce_motion": True, "remember_position": False})
     for cmd in [{"op": "state", "state": "listening"}, {"op": "level", "v": 0.8},
                 {"op": "you", "text": "open the browser"}, {"op": "state", "state": "thinking", "text": "Planning"},
                 {"op": "confirm", "text": "Send it?", "seconds": 2}, {"op": "state", "state": "done", "text": "ok"}]:
         hud.handle(cmd)
         img = QImage(hud.width(), hud.height(), QImage.Format_ARGB32_Premultiplied)
         hud.render(img)
-    assert hud.state == "done" and hud.agent == "ok"
+    assert hud.state == "done" and hud.text == "ok"
 
 
 def test_voice_pipeline_skips_captions_when_busy():
@@ -102,3 +102,25 @@ def test_voice_pipeline_skips_captions_when_busy():
     vp.stop(); vp.join(2)
     assert finals == ["final text"]
     assert inbox.get_nowait()[1] == "final text"
+
+
+def test_app_builds_and_saves_settings(tmp_path, monkeypatch):
+    """The desktop app's pages build headless, and a settings change is saved."""
+    import os
+    pytest = __import__("pytest")
+    pytest.importorskip("PySide6")
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setenv("OPENDIVE_HOME", str(tmp_path))
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from opendive import app as A, config
+    app.setStyleSheet(A.qss())
+    w = A.Main()
+    for i in range(3):
+        w.go(i)
+    w.settings.set(speed="fastest", hud={"reduce_motion": True})
+    cfg = config.load()
+    assert cfg["speed"] == "fastest" and cfg["hud"]["reduce_motion"] is True
+    assert config.cli_defaults()["speed"] == "fastest"
+    assert "You" in A.transcript_html("- `12:00:00` **You (typed)**: hi\n- `12:00:01` **OpenDive**: done: **ok**")
+    w.close()
