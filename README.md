@@ -31,6 +31,64 @@ $ opendive --model claude-code:haiku "there's an update prompt on screen, instal
 > ⚠️ OpenDive drives your **real** mouse and keyboard. Try it in the sandbox first (see [Quick start](#quick-start)).
 > Keep <kbd>Esc</kbd> <kbd>Esc</kbd> in mind.
 
+## Quick start
+
+Requirements: Python ≥ 3.11 and [uv](https://docs.astral.sh/uv/) (or plain pip).
+Linux needs an X11 session.
+
+```bash
+git clone https://github.com/ReallyFloppyPenguin/OpenDive && cd OpenDive
+uv venv --python 3.12 --managed-python .venv     # uv's Python ships Tk (overlays, tests)
+uv pip install -p .venv -e ".[ui]"               # text only: the core + the Qt HUD
+# or ".[all]" to add voice (microphone + local Whisper)
+```
+
+The commands below use `.venv/bin/…`; on Windows that's `.venv\Scripts\…`
+(e.g. `.venv\Scripts\opendive.exe -i`).
+
+Pick a model backend:
+
+```bash
+# A) open-weight models via OpenRouter (a free key gives 50 requests/day)
+export OPENROUTER_API_KEY=sk-or-...
+# B) Claude through the Claude Code CLI you're already logged into: no key, uses your plan
+#    pass --model claude-code:haiku  (or claude-code:sonnet / claude-code:opus)
+```
+
+Try it in a sandbox first (Linux; on Windows/macOS start with a harmless request in a spare window):
+
+```bash
+Xephyr :7 -screen 1024x700 -ac -br &              # a nested X server in a window
+DISPLAY=:7 xmessage -center -buttons "Cancel,Later,Install" "An update is available." &
+.venv/bin/opendive --display :7 --model claude-code:haiku "click Later on the update dialog"
+```
+
+Then on your desktop:
+
+```bash
+.venv/bin/opendive --model claude-code:sonnet -i  # type requests, one per line
+.venv/bin/opendive --voice                         # speak them (local Whisper, or Omni hears the audio directly)
+.venv/bin/opendive --speed fastest "open a terminal and run uptime"
+```
+
+| flag | meaning |
+|---|---|
+| `--model` | OpenRouter model id (default `google/gemma-4-31b-it:free`), or `claude-code:<haiku\|sonnet\|opus>` |
+| `--fallbacks` | models OpenRouter routes to when the main one is rate-limited |
+| `--mode dive\|classic` | the Skydive-style agent, or the screenshot-per-action baseline |
+| `--speed default\|fastest` | trade frame size and settling time for speed |
+| `--voice` | always-on microphone |
+| `--voice-file X.wav` | feed a recording instead of the mic (tests, demos) |
+| `--transcribe auto\|local\|remote\|off` | speech-to-text: local faster-whisper, an OpenRouter audio model, or none (raw audio to an audio model) |
+| `--whisper-model` / `--caption-model` | Whisper sizes for the final transcript (default `base`) and live captions (default `tiny`) |
+| `--language` | spoken language (default: auto-detect) |
+| `--transcript PATH` / `--no-transcript` | where the session transcript goes, or don't write one |
+| `--guard-model` | second-stage safety reviewer (`''` to disable; rules and countdown still apply) |
+| `--confirm-seconds` | length of the cancellable pause before consequential actions |
+| `--trace DIR` | save every look (frame) and the actions taken |
+| `--overlay` / `--no-overlay` | the HUD and click rings (default on; without PySide6 the Tk fallback is Linux-only) |
+| `--display :N` | Linux: control another X display (sandbox) |
+
 ---
 
 ## Why
@@ -240,63 +298,6 @@ capture and input; it's on the roadmap.
 **macOS permissions.** Give your terminal (or the Python that runs OpenDive) these three permissions in
 System Settings → Privacy & Security: **Screen Recording** (to see), **Accessibility** (to click and type),
 and **Input Monitoring** (to notice when you take over). Restart the terminal afterwards.
-
-## Quick start
-
-Requirements: Python ≥ 3.11 and [uv](https://docs.astral.sh/uv/) (or plain pip).
-Linux needs an X11 session.
-
-```bash
-git clone https://github.com/ReallyFloppyPenguin/OpenDive && cd OpenDive
-uv venv --python 3.12 --managed-python .venv     # uv's Python ships Tk (overlays, tests)
-uv pip install -p .venv -e ".[all]"              # = [voice] (mic + local Whisper) + [ui] (the Qt HUD)
-```
-
-The commands below use `.venv/bin/…`; on Windows that's `.venv\Scripts\…`
-(e.g. `.venv\Scripts\opendive.exe -i`).
-
-Pick a model backend:
-
-```bash
-# A) open-weight models via OpenRouter (a free key gives 50 requests/day)
-export OPENROUTER_API_KEY=sk-or-...
-# B) Claude through the Claude Code CLI you're already logged into: no key, uses your plan
-#    pass --model claude-code:haiku  (or claude-code:sonnet / claude-code:opus)
-```
-
-Try it in a sandbox first (Linux; on Windows/macOS start with a harmless request in a spare window):
-
-```bash
-Xephyr :7 -screen 1024x700 -ac -br &              # a nested X server in a window
-DISPLAY=:7 xeyes &
-.venv/bin/opendive --display :7 --model claude-code:haiku "close the xeyes window"
-```
-
-Then on your desktop:
-
-```bash
-.venv/bin/opendive -i                              # type requests
-.venv/bin/opendive --voice                         # speak them (local Whisper, or Omni hears the audio directly)
-.venv/bin/opendive --speed fastest "open a terminal and run uptime"
-```
-
-| flag | meaning |
-|---|---|
-| `--model` | OpenRouter model id (default `google/gemma-4-31b-it:free`), or `claude-code:<haiku\|sonnet\|opus>` |
-| `--fallbacks` | models OpenRouter routes to when the main one is rate-limited |
-| `--mode dive\|classic` | the Skydive-style agent, or the screenshot-per-action baseline |
-| `--speed default\|fastest` | trade frame size and settling time for speed |
-| `--voice` | always-on microphone |
-| `--voice-file X.wav` | feed a recording instead of the mic (tests, demos) |
-| `--transcribe auto\|local\|remote\|off` | speech-to-text: local faster-whisper, an OpenRouter audio model, or none (raw audio to an audio model) |
-| `--whisper-model` / `--caption-model` | Whisper sizes for the final transcript (default `base`) and live captions (default `tiny`) |
-| `--language` | spoken language (default: auto-detect) |
-| `--transcript PATH` / `--no-transcript` | where the session transcript goes, or don't write one |
-| `--guard-model` | second-stage safety reviewer (`''` to disable; rules and countdown still apply) |
-| `--confirm-seconds` | length of the cancellable pause before consequential actions |
-| `--trace DIR` | save every look (frame) and the actions taken |
-| `--overlay` / `--no-overlay` | the HUD and click rings (default on; without PySide6 the Tk fallback is Linux-only) |
-| `--display :N` | Linux: control another X display (sandbox) |
 
 ## Run the tests and benchmarks
 
