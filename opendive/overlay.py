@@ -113,7 +113,7 @@ class Overlay:
 
     def ring(self, x, y, color="#7c9cff"):
         if self.enabled and self.stream:
-            self.stream.ignore(f"ring{x},{y}", (x - 44, y - 44, 88, 88), ttl=0.6)
+            self.stream.ignore(f"ring{x},{y}", (x - 50, y - 50, 100, 100), ttl=0.75)
         self._send(op="ring", x=x, y=y, color=color)
 
     def ask(self, text: str, options=()):

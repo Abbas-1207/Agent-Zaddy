@@ -16,6 +16,57 @@ import httpx
 
 OPENROUTER = "https://openrouter.ai/api/v1"
 
+# provider prefix -> (label, base URL, API-key env var or None, local server?)
+# Every one speaks the OpenAI chat-completions API with image_url parts.
+PROVIDERS = {
+    "openrouter": ("OpenRouter", OPENROUTER, "OPENROUTER_API_KEY", False),
+    "openai": ("OpenAI", "https://api.openai.com/v1", "OPENAI_API_KEY", False),
+    "anthropic": ("Anthropic API", "https://api.anthropic.com/v1", "ANTHROPIC_API_KEY", False),
+    "gemini": ("Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "GEMINI_API_KEY", False),
+    "groq": ("Groq", "https://api.groq.com/openai/v1", "GROQ_API_KEY", False),
+    "mistral": ("Mistral", "https://api.mistral.ai/v1", "MISTRAL_API_KEY", False),
+    "together": ("Together AI", "https://api.together.xyz/v1", "TOGETHER_API_KEY", False),
+    "xai": ("xAI", "https://api.x.ai/v1", "XAI_API_KEY", False),
+    "ollama": ("Ollama (local)", "http://localhost:11434/v1", None, True),
+    "lmstudio": ("LM Studio (local)", "http://localhost:1234/v1", None, True),
+    "local": ("Custom server (OpenAI-compatible)", "http://localhost:8000/v1", "LOCAL_API_KEY", True),
+}
+
+
+def split_model(model: str) -> tuple[str, str]:
+    """'ollama:qwen2.5vl:7b' -> ('ollama', 'qwen2.5vl:7b'); a bare id is OpenRouter."""
+    head, _, rest = model.partition(":")
+    if rest and (head in PROVIDERS or head == "claude-code"):
+        return head, rest
+    return "openrouter", model
+
+
+def provider_url(provider: str) -> str:
+    """Base URL, overridable per provider (OPENDIVE_<P>_URL or the app's saved server URL)."""
+    env = os.environ.get(f"OPENDIVE_{provider.upper()}_URL")
+    if env:
+        return env.rstrip("/")
+    try:
+        from . import config
+        url = (config.load().get("servers") or {}).get(provider)
+        if url:
+            return url.rstrip("/")
+    except Exception:
+        pass
+    return PROVIDERS[provider][1]
+
+
+def list_models(provider: str, timeout: float = 4.0) -> list[str]:
+    """Ask a server which models it has (GET /models). [] if it can't be reached."""
+    _, _, key_env, _ = PROVIDERS[provider]
+    key = os.environ.get(key_env) if key_env else None
+    try:
+        r = httpx.get(f"{provider_url(provider)}/models", timeout=timeout,
+                      headers={"Authorization": f"Bearer {key}"} if key else {})
+        return sorted(m["id"] for m in r.json().get("data", []))
+    except Exception:
+        return []
+
 
 class ModelError(RuntimeError):
     pass
@@ -24,21 +75,32 @@ class ModelError(RuntimeError):
 class Client:
     def __init__(self, model: str, api_key: str | None = None, reasoning: str | None = "none",
                  timeout: float = 90.0, max_tokens: int = 800, fallbacks: list[str] | None = None):
+        self.provider, self.api_model = split_model(model)
         self.model = model
-        self.fallbacks = [f for f in (fallbacks or []) if f and f != model]
+        self.base = provider_url(self.provider)
+        self.openrouter = self.provider == "openrouter"
+        self.fallbacks = [f for f in (fallbacks or []) if f and f != model] if self.openrouter else []
         self.served_by: dict[str, int] = {}   # which model actually answered (fallback routing)
-        self.api_key = api_key or os.environ.get("OPENROUTER_API_KEY")
-        if not self.api_key:
-            raise ModelError("set OPENROUTER_API_KEY (free key at https://openrouter.ai/keys)")
+        label, _, key_env, local = PROVIDERS[self.provider]
+        self.api_key = api_key or (os.environ.get(key_env) if key_env else None)
+        if not self.api_key and not local:
+            raise ModelError(f"{label} needs an API key: set {key_env}, or save one in the app's Settings")
+        if local:
+            timeout = max(timeout, 300.0)     # local models can be slow to load and to answer
         self.reasoning = reasoning
         self.max_tokens = max_tokens
         self.http = httpx.Client(timeout=httpx.Timeout(timeout, connect=10))
         self.ttft: list[float] = []   # time-to-first-token stats
 
     def _body(self, messages, stream: bool, max_tokens: int | None = None):
-        body = {"model": self.model, "messages": messages, "stream": stream,
-                **({"models": [self.model, *self.fallbacks]} if self.fallbacks else {}),
+        body = {"model": self.api_model, "messages": messages, "stream": stream,
+                **({"models": [self.api_model, *self.fallbacks]} if self.fallbacks else {}),
                 "temperature": 0.2, "max_tokens": max_tokens or self.max_tokens}
+        if self.provider == "openai":         # newer OpenAI models: max_completion_tokens, default temperature
+            body["max_completion_tokens"] = body.pop("max_tokens")
+            body.pop("temperature")
+        if not self.openrouter:
+            return body
         if self.reasoning == "none":
             body["reasoning"] = {"enabled": False, "exclude": True}
         elif self.reasoning:
@@ -46,14 +108,16 @@ class Client:
         return body
 
     def _headers(self):
-        return {"Authorization": f"Bearer {self.api_key}",
-                "X-Title": "opendive", "HTTP-Referer": "https://github.com/ReallyFloppyPenguin/OpenDive"}
+        h = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+        if self.openrouter:
+            h.update({"X-Title": "opendive", "HTTP-Referer": "https://github.com/ReallyFloppyPenguin/OpenDive"})
+        return h
 
     def stream_text(self, messages, should_abort=lambda: False) -> Iterator[str]:
         t0 = time.monotonic()
         first = True
         for attempt in range(4):
-            with self.http.stream("POST", f"{OPENROUTER}/chat/completions",
+            with self.http.stream("POST", f"{self.base}/chat/completions",
                                   headers=self._headers(), json=self._body(messages, True)) as r:
                 if r.status_code == 429 or r.status_code >= 500:
                     wait = min(20, 2 ** attempt * 2)
@@ -82,7 +146,7 @@ class Client:
                     delta = (chunk.get("choices") or [{}])[0].get("delta", {}).get("content")
                     if delta:
                         if first:
-                            m = chunk.get("model", self.model)
+                            m = chunk.get("model") or self.model
                             self.served_by[m] = self.served_by.get(m, 0) + 1
                             self.ttft.append(time.monotonic() - t0)
                             first = False
@@ -90,7 +154,7 @@ class Client:
                 return
 
     def complete(self, messages, max_tokens: int = 300) -> str:
-        r = self.http.post(f"{OPENROUTER}/chat/completions", headers=self._headers(),
+        r = self.http.post(f"{self.base}/chat/completions", headers=self._headers(),
                            json=self._body(messages, False, max_tokens))
         if r.status_code != 200:
             raise ModelError(f"HTTP {r.status_code}: {r.text[:500]}")
@@ -129,6 +193,8 @@ def iter_actions(deltas: Iterator[str]) -> Iterator[dict]:
 
 
 def model_modalities(model: str) -> set[str]:
+    if split_model(model)[0] != "openrouter":
+        return {"text", "image"}               # other providers don't publish this; assume a vision model
     try:
         data = httpx.get(f"{OPENROUTER}/models", timeout=15).json()["data"]
         for m in data:

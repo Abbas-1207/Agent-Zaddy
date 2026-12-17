@@ -23,8 +23,10 @@ def main(argv=None):
     p = argparse.ArgumentParser(prog="opendive", description=__doc__)
     p.add_argument("task", nargs="*", help="what to do (omit for interactive mode)")
     p.add_argument("--model", default=None,
-                   help=f"policy model: an OpenRouter id (default {DEFAULT_MODEL}; {OMNI_MODEL} with --voice) "
-                        "or claude-code:haiku / claude-code:sonnet to use the local Claude Code CLI")
+                   help=f"policy model: an OpenRouter id (default {DEFAULT_MODEL}; {OMNI_MODEL} with --voice); "
+                        "claude-code:<model> for the local Claude Code CLI; or provider:model for openai, "
+                        "anthropic, gemini, groq, mistral, together, xai, ollama, lmstudio or local "
+                        "(any OpenAI-compatible server; set its URL with OPENDIVE_LOCAL_URL)")
     p.add_argument("--voice", action="store_true", help="listen on the microphone, with live transcription")
     p.add_argument("--no-voice", dest="voice", action="store_false", help="don't listen, even if voice is on in settings")
     p.add_argument("--voice-file", default=None, help="play a 16-bit WAV as if spoken (implies --voice; demos/tests)")
@@ -55,8 +57,7 @@ def main(argv=None):
     from . import config
     p.set_defaults(**config.cli_defaults())     # saved settings (from the app); flags still win
     args = p.parse_args(argv)
-    if not os.environ.get("OPENROUTER_API_KEY") and config.openrouter_key():
-        os.environ["OPENROUTER_API_KEY"] = config.openrouter_key()
+    config.export_keys()                         # keys saved in the app, for every provider
     for stream in (sys.stdout, sys.stderr):      # Windows consoles default to cp1252: ✅ ⚠ 💬 would crash
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
@@ -72,7 +73,7 @@ def main(argv=None):
     from .actions import Executor
     from .agent import Agent, Settings
     from .capture import ScreenStream
-    from .model import Client, ModelError, make_client, model_modalities, native_coords
+    from .model import Client, ModelError, make_client, model_modalities, native_coords, split_model
     from .overlay import Overlay
 
     if args.voice_file:
@@ -103,6 +104,9 @@ def main(argv=None):
     guard_model = args.guard_model
     if guard_model == GUARD_MODEL and model.startswith("claude-code"):
         guard_model = "claude-code:haiku"          # same backend, no OpenRouter key needed
+    elif guard_model == GUARD_MODEL and split_model(model)[0] != "openrouter" \
+            and not os.environ.get("OPENROUTER_API_KEY"):
+        guard_model = model                        # same provider (e.g. a local server): no extra key
     reviewer = None
     if guard_model:
         try:

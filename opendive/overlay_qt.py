@@ -24,9 +24,9 @@ import sys
 import threading
 import time
 
-from PySide6.QtCore import (QEasingCurve, QEvent, QObject, QPointF, QRect, QRectF, Qt, QTimer, QUrl,
+from PySide6.QtCore import (QEasingCurve, QPoint, QEvent, QObject, QPointF, QRect, QRectF, Qt, QTimer, QUrl,
                             QVariantAnimation, Signal)
-from PySide6.QtGui import (QAbstractTextDocumentLayout, QColor, QDesktopServices, QFontMetrics, QGuiApplication,
+from PySide6.QtGui import (QAbstractTextDocumentLayout, QRadialGradient, QColor, QDesktopServices, QFontMetrics, QGuiApplication,
                            QPainter, QPainterPath, QPalette, QPen, QRegion, QTextDocument)
 from PySide6.QtWidgets import QApplication, QLineEdit, QToolTip, QWidget
 
@@ -157,10 +157,18 @@ class Hud(QWidget):
     def _place(self):
         scr = QGuiApplication.primaryScreen().availableGeometry()
         pos = self.cfg.get("position") if self.cfg.get("remember_position", True) else None
-        if pos and scr.contains(QRect(int(pos[0]), int(pos[1]), W, H)):
-            self.move(int(pos[0]) - M, int(pos[1]) - M)
+        if pos:                               # where you left it, pulled fully onto the screen
+            x, y = self._clamp(int(pos[0]), int(pos[1]))
+            self.move(x - M, y - M)
         else:
             self.move(scr.x() + (scr.width() - self.width()) // 2, scr.bottom() - self.height() - 4)
+
+    def _clamp(self, x: int, y: int) -> tuple[int, int]:
+        """Keep a full-width pill (top-left at x, y) inside the screen it's on."""
+        scr = QGuiApplication.screenAt(QPoint(x + W // 2, y + H // 2)) or QGuiApplication.primaryScreen()
+        a = scr.availableGeometry()
+        return (min(max(x, a.left() + 4), a.right() - W - 4),
+                min(max(y, a.top() + 4), a.bottom() - H - 4))
 
     @property
     def pill(self) -> QRectF:
@@ -456,10 +464,14 @@ class Hud(QWidget):
         self.setCursor(Qt.OpenHandCursor)
         if self.drag_moved:
             self.report_geometry()
+            g = self.geometry()
+            x, y = self._clamp(g.x() + M, g.y() + M)
+            if (x, y) != (g.x() + M, g.y() + M):
+                self.move(x - M, y - M)           # dropped half off-screen: pull it back
+                self.report_geometry()
             if self.cfg.get("remember_position", True):
-                g = self.geometry()
                 try:
-                    config.update(hud={"position": [g.x() + M, g.y() + M]})
+                    config.update(hud={"position": [x, y]})
                 except OSError:
                     pass
 
@@ -625,59 +637,97 @@ class Hud(QWidget):
 
 
 class Ring(QWidget):
-    """A ring around a click target: white with a dark edge, so it shows on any background."""
+    """The click ripple: a soft press dot, a glow and two thin rings that ease outwards and fade.
+    White with a faint dark edge, so it reads on light and dark backgrounds alike."""
 
     live: list = []
+    SIZE = 96
 
     def __init__(self, x: float, y: float, composited: bool, calm: bool = False):
         super().__init__(None, _flags(click_through=True))
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
         self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
-        self.size_ = 80
+        self.size_ = self.SIZE
         self.resize(self.size_, self.size_)
         self.move(int(x - self.size_ / 2), int(y - self.size_ / 2))
         self.composited, self.calm, self.t0 = composited, calm, time.monotonic()
-        self.dur = 0.5 if calm else 0.42
+        self.dur = 0.45 if calm else 0.6
         Ring.live.append(self)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._tick)
-        self.timer.start(25)
+        self.timer.start(16)
         self._tick()
         self.show()
 
-    def _geom(self):
-        t = min(1.0, (time.monotonic() - self.t0) / self.dur)
-        r = 16 if self.calm else 7 + 22 * (1 - (1 - t) ** 3)
-        return t, r
+    @staticmethod
+    def _out(t):                              # ease-out quint: quick start, long soft settle
+        return 1 - (1 - max(0.0, min(1.0, t))) ** 5
+
+    def _t(self):
+        return min(1.0, (time.monotonic() - self.t0) / self.dur)
 
     def _tick(self):
-        t, r = self._geom()
+        t = self._t()
         if t >= 1:
             self.timer.stop()
             self.close()
             Ring.live.remove(self)
             self.deleteLater()
             return
-        if not self.composited:
-            c = self.size_ / 2
-            outer = QRegion(int(c - r - 3), int(c - r - 3), int(2 * r + 6), int(2 * r + 6), QRegion.Ellipse)
-            inner = QRegion(int(c - r + 3), int(c - r + 3), int(max(1, 2 * r - 6)), int(max(1, 2 * r - 6)),
+        if not self.composited:               # no transparency: show the main ring through a shape mask
+            c, r = self.size_ / 2, (14 if self.calm else 6 + 30 * self._out(t))
+            outer = QRegion(int(c - r - 2), int(c - r - 2), int(2 * r + 4), int(2 * r + 4), QRegion.Ellipse)
+            inner = QRegion(int(c - r + 1), int(c - r + 1), int(max(1, 2 * r - 2)), int(max(1, 2 * r - 2)),
                             QRegion.Ellipse)
             self.setMask(outer.subtracted(inner))
         self.update()
 
+    def _ring(self, p, c, r, alpha, width):
+        if alpha <= 0.01:
+            return
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QColor(0, 0, 0, int(120 * alpha)), width + 2.2))
+        p.drawEllipse(c, r, r)
+        p.setPen(QPen(QColor(255, 255, 255, int(240 * alpha)), width))
+        p.drawEllipse(c, r, r)
+
     def paintEvent(self, _):
-        t, r = self._geom()
+        t = self._t()
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         c = QPointF(self.size_ / 2, self.size_ / 2)
-        a = 1 - t * 0.8
-        p.setBrush(Qt.NoBrush)
-        p.setPen(QPen(QColor(0, 0, 0, int(110 * a)), 4))
+        if not self.composited:
+            p.fillRect(self.rect(), QColor(255, 255, 255))
+            p.end()
+            return
+        if self.calm:                          # reduce motion: a still ring that fades
+            a = 1 - t
+            self._ring(p, c, 14, a, 1.6)
+            p.end()
+            return
+        # ink: a soft dark disc that swells and fades (reads on light pages; rings carry dark ones)
+        g = QRadialGradient(c, 8 + 26 * self._out(t))
+        ga = (1 - t) ** 2
+        g.setColorAt(0.0, QColor(10, 10, 12, int(70 * ga)))
+        g.setColorAt(0.7, QColor(10, 10, 12, int(30 * ga)))
+        g.setColorAt(1.0, QColor(10, 10, 12, 0))
+        p.setPen(Qt.NoPen)
+        p.setBrush(g)
+        r = 8 + 26 * self._out(t)
         p.drawEllipse(c, r, r)
-        p.setPen(QPen(QColor(255, 255, 255, int(255 * a)), 2))
-        p.drawEllipse(c, r, r)
+        # two rings, the second a beat behind
+        self._ring(p, c, 6 + 30 * self._out(t), (1 - t) ** 1.6, 1.6)
+        t2 = (t - 0.14) / 0.86
+        if t2 > 0:
+            self._ring(p, c, 6 + 20 * self._out(t2), (1 - t2) ** 2 * 0.7, 1.2)
+        # press dot: pops in, then shrinks away
+        d = (1 - self._out(t * 1.6)) if t < 0.62 else 0
+        if d > 0:
+            pop = 5.5 * (0.7 + 0.3 * min(1.0, t * 12)) * (0.4 + 0.6 * d)
+            p.setPen(QPen(QColor(255, 255, 255, int(255 * d)), 1.6))
+            p.setBrush(QColor(10, 10, 12, int(225 * d)))
+            p.drawEllipse(c, pop, pop)
         p.end()
 
 

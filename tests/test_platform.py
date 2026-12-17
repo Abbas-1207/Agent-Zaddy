@@ -152,3 +152,48 @@ def test_settings_controls_never_overlap_text(tmp_path, monkeypatch):
             if isinstance(row.control, A.Toggle):
                 assert row.control.width() == 40
     w.close()
+
+
+def test_app_and_pill_remember_between_opens(tmp_path, monkeypatch):
+    """Settings, window, page, unsent request and the dragged pill all survive a restart."""
+    import os
+    pytest = __import__("pytest")
+    pytest.importorskip("PySide6")
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setenv("OPENDIVE_HOME", str(tmp_path))
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from opendive import app as A, config
+    w = A.Main()
+    w.show()
+    w.resize(780, 560)
+    w.go(2)
+    w.settings.set(speed="fastest", whisper_model="tiny")
+    w.run.prompt.setPlainText("open the calendar")
+    w.close()
+    w2 = A.Main()
+    assert w2.pages.currentIndex() == 2
+    assert w2.run.prompt.toPlainText() == "open the calendar"
+    assert (w2.width(), w2.height()) == (780, 560)
+    assert config.load()["speed"] == "fastest" and config.load()["whisper_model"] == "tiny"
+    w2.close()
+
+    from opendive.overlay_qt import Hud, M
+    hud = Hud(composited=True)
+    hud.show()
+    start = hud.geometry().topLeft()
+    grab = QPoint(int(M + 20), int(M + 20))
+    QTest.mousePress(hud, Qt.LeftButton, Qt.NoModifier, grab)
+    for step in range(1, 6):
+        QTest.mouseMove(hud, grab + QPoint(-30 * step, -20 * step))
+    QTest.mouseRelease(hud, Qt.LeftButton, Qt.NoModifier, grab + QPoint(-150, -100))
+    saved = config.load()["hud"]["position"]
+    assert saved is not None
+    moved = hud.geometry().topLeft()
+    assert moved != start
+    hud.close()
+    hud2 = Hud(composited=True)
+    assert hud2.geometry().topLeft() == moved
+    hud2.close()

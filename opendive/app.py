@@ -18,6 +18,7 @@ from pathlib import Path
 from PySide6.QtCore import QEasingCurve, QProcess, QProcessEnvironment, QPropertyAnimation, QRectF, QSize, Qt, QTimer, QUrl, Property, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QKeySequence, QPainter, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QBoxLayout, QButtonGroup, QComboBox, QDoubleSpinBox, QFrame,
+                               QInputDialog,
                                QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea,
                                QSizePolicy, QSplitter, QStackedWidget, QTextBrowser, QVBoxLayout, QWidget)
@@ -25,15 +26,37 @@ from PySide6.QtWidgets import (QAbstractButton, QApplication, QBoxLayout, QButto
 from . import config
 from .ui_style import GREY_100, GREY_200, GREY_400, GREY_500, GREY_700, INK, PAPER, font, font_family
 
-MODELS = [  # (id, label, note)
-    ("claude-code:sonnet", "Claude Sonnet", "Claude Code"),
-    ("claude-code:haiku", "Claude Haiku", "Claude Code, fastest"),
-    ("claude-code:opus", "Claude Opus", "Claude Code, most careful"),
-    ("google/gemma-4-31b-it:free", "Gemma 4 31B", "OpenRouter, free"),
-    ("nvidia/nemotron-3.5-super-vl:free", "Nemotron 3.5 Super", "OpenRouter, free"),
-    ("nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", "Nemotron 3 Nano Omni", "OpenRouter, hears audio"),
+CLAUDE_CODE_MODELS = [  # (claude --model value, label)
+    ("sonnet", "Sonnet (latest): balanced"),
+    ("haiku", "Haiku (latest): fastest"),
+    ("opus", "Opus (latest): most careful"),
+    ("claude-fable-5-2", "Claude Fable 5.2"),
+    ("claude-opus-5-5", "Claude Opus 5.5"),
+    ("claude-sonnet-5-5", "Claude Sonnet 5.5"),
+    ("claude-haiku-5-5", "Claude Haiku 5.5"),
+    ("sonnet[1m]", "Sonnet (latest), 1M context"),
+    ("opus[1m]", "Opus (latest), 1M context"),
 ]
+ANTHROPIC_MODELS = [(m, n) for m, n in CLAUDE_CODE_MODELS if m.startswith("claude-")]
+OPENROUTER_PRESETS = [  # (id, label, note)
+    ("google/gemma-4-31b-it:free", "Gemma 4 31B", "free"),
+    ("nvidia/nemotron-3.5-super-vl:free", "Nemotron 3.5 Super", "free"),
+    ("nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", "Nemotron 3 Nano Omni", "free, hears audio"),
+]
+
+
+def _openrouter_vision() -> list[str]:
+    """OpenRouter models that take images (the public list, no key needed)."""
+    import httpx
+    try:
+        data = httpx.get("https://openrouter.ai/api/v1/models", timeout=8).json()["data"]
+        return sorted(m["id"] for m in data if "image" in m.get("architecture", {}).get("input_modalities", []))
+    except Exception:
+        return []
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+CHEVRON = (Path(__file__).parent / "assets" / "chevron-down.svg").as_posix()
 
 
 def qss() -> str:
@@ -80,7 +103,11 @@ def qss() -> str:
         border: 1px solid {INK}; }}
     QPlainTextEdit#prompt {{ font-size: 12pt; padding: 12px 14px; }}
     QPlainTextEdit#log {{ background: #FAFAFA; color: {GREY_700}; font-size: 9.5pt; }}
-    QComboBox::drop-down {{ border: none; width: 22px; }}
+    QComboBox {{ padding-right: 30px; }}
+    QComboBox::drop-down {{ subcontrol-origin: padding; subcontrol-position: center right; border: none;
+        width: 30px; }}
+    QComboBox::down-arrow {{ image: url("{CHEVRON}"); width: 12px; height: 12px; }}
+    QComboBox::down-arrow:on {{ top: 1px; }}
     QComboBox QAbstractItemView {{ border: 1px solid {GREY_200}; selection-background-color: {INK};
                                   selection-color: {PAPER}; outline: none; padding: 4px; }}
     QListWidget {{ padding: 4px; outline: none; }}
@@ -208,7 +235,7 @@ class SettingRow(QWidget):
         text = QVBoxLayout(text_box)
         text.setContentsMargins(0, 0, 0, 0)
         text.setSpacing(2)
-        t = label(title)
+        t = self.title = label(title)
         t.setFont(font(10, 550))
         t.setBuddy(control)
         text.addWidget(t)
@@ -617,45 +644,77 @@ class SettingsPage(QWidget):
             lay.addWidget(rule())
 
         def add(row):
-            lay.addWidget(row)
-            lay.addWidget(rule())
+            box = QWidget()                  # the row and its divider, so hiding a row hides both
+            bl = QVBoxLayout(box)
+            bl.setContentsMargins(0, 0, 0, 0)
+            bl.setSpacing(0)
+            bl.addWidget(row)
+            bl.addWidget(rule())
+            lay.addWidget(box)
+            return box
 
         # Model ----------------------------------------------------------------
         section("Model")
+        from .model import PROVIDERS
+        self.provider = QComboBox()
+        self.provider.setMaxVisibleItems(14)
+        self.provider.addItem("Claude Code (your login)", "claude-code")
+        for pid, (plabel, *_rest) in PROVIDERS.items():
+            self.provider.addItem(plabel, pid)
+        self.provider.currentIndexChanged.connect(self._provider_changed)
+        add(setting_row("Provider", "Where the model runs. Claude Code uses your Claude login. Ollama, "
+                                    "LM Studio and custom servers run on your own machine.", self.provider))
+
+        mw = QWidget()
+        ml = QHBoxLayout(mw)
+        ml.setContentsMargins(0, 0, 0, 0)
+        ml.setSpacing(8)
         self.model = QComboBox()
-        self.model.setEditable(True)
-        self.model.setMinimumWidth(200)
+        self.model.setMaxVisibleItems(16)
+        self.model.setMinimumWidth(220)
         self.model.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.model.setMinimumContentsLength(18)
-        for mid, name, note in MODELS:
-            self.model.addItem(f"{name} ({note})", mid)
-        cur = self.cfg.get("model") or "claude-code:sonnet"
-        idx = self.model.findData(cur)
-        if idx >= 0:
-            self.model.setCurrentIndex(idx)
-        else:
-            self.model.setEditText(cur)
-        self.model.lineEdit().setCursorPosition(0)               # show the model's name, not the end
-        self.model.currentIndexChanged.connect(lambda i: (self.set(model=self.model.itemData(i)),
-                                                          self.model.lineEdit().setCursorPosition(0)))
-        self.model.lineEdit().editingFinished.connect(self._model_typed)
-        add(setting_row("Model", "Claude works through your Claude Code login. Others run on OpenRouter; "
-                                 "you can also type any OpenRouter model id.", self.model))
-        key = QWidget()
-        kl = QHBoxLayout(key)
+        self.model.setMinimumContentsLength(20)
+        self.model.activated.connect(self._model_picked)
+        self.refresh = QPushButton("Refresh")
+        self.refresh.setObjectName("secondary")
+        self.refresh.setToolTip("Ask the provider or server which models it has")
+        self.refresh.clicked.connect(lambda: self._load_models(force=True))
+        ml.addWidget(self.model)
+        ml.addWidget(self.refresh)
+        self.model_hint = label("", "hint")
+        add(setting_row("Model", "Pick from the list, or choose Other… to type a model id.", mw))
+
+        kw = QWidget()
+        kl = QHBoxLayout(kw)
         kl.setContentsMargins(0, 0, 0, 0)
         kl.setSpacing(8)
         self.key = QLineEdit()
         self.key.setEchoMode(QLineEdit.Password)
         self.key.setMinimumWidth(200)
-        self.key.setPlaceholderText("sk-or-…" if not config.openrouter_key() else "saved")
         save_key = QPushButton("Save")
         save_key.setObjectName("secondary")
         save_key.clicked.connect(self._save_key)
         kl.addWidget(self.key)
         kl.addWidget(save_key)
-        add(setting_row("OpenRouter key", "Only for OpenRouter models. Stored on this computer in a file "
-                                          "only you can read. Leave empty and save to remove it.", key))
+        self.key_row = setting_row("API key", "Stored on this computer in a file only you can read. "
+                                              "Leave empty and save to remove it.", kw)
+        self.key_title = self.key_row.title
+        self.key_box = add(self.key_row)
+
+        self.url = QLineEdit()
+        self.url.setMinimumWidth(260)
+        self.url.editingFinished.connect(self._save_url)
+        self.url_row = setting_row("Server address", "The server's OpenAI-compatible API address, "
+                                                     "usually ending in /v1.", self.url)
+        self.url_box = add(self.url_row)
+
+        self._models_ready.connect(self._fill_models)
+        self._model_cache: dict[str, list[str]] = {}
+        cur_prov = self._provider_of(self.cfg.get("model") or "claude-code:sonnet")
+        self.provider.blockSignals(True)
+        self.provider.setCurrentIndex(max(0, self.provider.findData(cur_prov)))
+        self.provider.blockSignals(False)
+        self._provider_changed(keep_model=True)
 
         # Speed ----------------------------------------------------------------
         section("Speed")
@@ -728,16 +787,147 @@ class SettingsPage(QWidget):
                                             "Screens and audio are never saved.", tr))
         lay.addStretch(1)
 
-    def _model_typed(self):
-        text = self.model.currentText().strip()
-        idx = self.model.findText(text)
-        self.set(model=self.model.itemData(idx) if idx >= 0 else text)
+    _models_ready = Signal(str, list)
+
+    @staticmethod
+    def _provider_of(model_id: str) -> str:
+        from .model import split_model
+        return split_model(model_id)[0]
+
+    def _prov(self) -> str:
+        return self.provider.currentData()
+
+    def _full_id(self, name: str) -> str:
+        prov = self._prov()
+        return name if prov == "openrouter" else f"{prov}:{name}"
+
+    def _provider_changed(self, *_, keep_model: bool = False):
+        from .model import PROVIDERS, provider_url
+        prov = self._prov()
+        label_, base, key_env, local = PROVIDERS.get(prov, ("Claude Code", "", None, False))
+        needs_key = prov != "claude-code" and key_env is not None
+        self.key_box.setVisible(needs_key)
+        if needs_key:
+            self.key_title.setText("API key" if prov == "local" else f"{label_} key")
+            self.key.clear()
+            self.key.setPlaceholderText("saved" if config.api_key(prov) else
+                                        ("optional" if local else "paste your key"))
+        self.url_box.setVisible(local)
+        if local:
+            self.url.setPlaceholderText(base)
+            self.url.setText((self.cfg.get("servers") or {}).get(prov, ""))
+        self.refresh.setVisible(prov != "claude-code")
+        self._load_models(keep_model=keep_model)
+
+    def _presets(self, prov: str) -> list[tuple[str, str]]:
+        if prov == "claude-code":
+            return CLAUDE_CODE_MODELS
+        if prov == "anthropic":
+            return ANTHROPIC_MODELS
+        if prov == "openrouter":
+            return [(m, f"{n} ({note})") for m, n, note in OPENROUTER_PRESETS]
+        return []
+
+    def _load_models(self, force: bool = False, keep_model: bool = False):
+        prov = self._prov()
+        self._keep = keep_model
+        self._fill_models(prov, self._model_cache.get(prov, []))
+        if prov == "claude-code" or (prov in self._model_cache and not force):
+            return
+        self.model.setPlaceholderText("Looking for models…")
+        config.export_keys()
+
+        def work():
+            from .model import list_models
+            names = list_models(prov)
+            if prov == "openrouter":            # only models that can see the screen
+                names = _openrouter_vision() or names
+            if prov == "gemini":
+                names = [n.removeprefix("models/") for n in names]
+            self._models_ready.emit(prov, names)
+        import threading
+        threading.Thread(target=work, daemon=True).start()
+
+    def _fill_models(self, prov: str, names: list):
+        if prov != self._prov():
+            return
+        if names:
+            self._model_cache[prov] = names
+        cur = self.cfg.get("model") or ""
+        self.model.blockSignals(True)
+        self.model.clear()
+        seen = set()
+        for mid, text in self._presets(prov):
+            self.model.addItem(text, self._full_id(mid))
+            seen.add(mid)
+        if self.model.count() and names:
+            self.model.insertSeparator(self.model.count())
+        for n in names:
+            if n not in seen:
+                self.model.addItem(n, self._full_id(n))
+        if self._provider_of(cur) == prov and self.model.findData(cur) < 0 and cur:
+            self.model.addItem(cur.split(":", 1)[1] if prov != "openrouter" else cur, cur)
+        self.model.insertSeparator(self.model.count())
+        self.model.addItem("Other…", "__other__")
+        i = self.model.findData(cur)
+        self.model.setCurrentIndex(i if i >= 0 else 0)
+        self.model.blockSignals(False)
+        if not self.model.count() or self.model.currentData() == "__other__":
+            self.model.setPlaceholderText("No models found")
+        from .model import PROVIDERS
+        local = PROVIDERS.get(prov, ("", "", None, False))[3]
+        if local and prov not in self._model_cache:
+            self.model.setToolTip("No server answered. Start it, check the address, then click Refresh.")
+        else:
+            self.model.setToolTip("")
+        if not self._keep and self._provider_of(cur) != prov and self.model.currentData() not in (None, "__other__"):
+            self.set(model=self.model.currentData())   # switching provider picks its first model
+        self._keep = False
+
+    def _model_picked(self, i: int):
+        mid = self.model.itemData(i)
+        if mid == "__other__":
+            text, ok = QInputDialog.getText(self, "Model id", "Type the model id exactly as the provider names it:")
+            text = text.strip()
+            if ok and text:
+                full = self._full_id(text)
+                self.model.blockSignals(True)
+                self.model.insertItem(0, text, full)
+                self.model.setCurrentIndex(0)
+                self.model.blockSignals(False)
+                self.set(model=full)
+            else:
+                self.model.setCurrentIndex(max(0, self.model.findData(self.cfg.get("model"))))
+            return
+        if mid:
+            self.set(model=mid)
+
+    def _save_url(self):
+        servers = dict(self.cfg.get("servers") or {})
+        url = self.url.text().strip().rstrip("/")
+        if url:
+            servers[self._prov()] = url
+        else:
+            servers.pop(self._prov(), None)
+        self.cfg = config.load()
+        self.cfg["servers"] = servers
+        try:
+            config.save(self.cfg)
+        except OSError as e:
+            self._flash(f"Couldn't save: {e}")
+            return
+        self._flash("Saved")
+        self._load_models(force=True, keep_model=True)
 
     def _save_key(self):
-        config.set_openrouter_key(self.key.text().strip())
+        prov = self._prov()
+        config.set_api_key(prov, self.key.text().strip())
         self.key.clear()
-        self.key.setPlaceholderText("saved" if config.openrouter_key() else "sk-or-…")
-        self._flash("Key saved" if config.openrouter_key() else "Key removed")
+        has = bool(config.api_key(prov))
+        self.key.setPlaceholderText("saved" if has else "paste your key")
+        self._flash("Key saved" if has else "Key removed")
+        if has:
+            self._load_models(force=True, keep_model=True)
 
     def set(self, **changes):
         try:
@@ -809,7 +999,27 @@ class Main(QMainWindow):
         sl.addWidget(label("Esc Esc stops OpenDive anywhere.", "hint"))
         h.addWidget(side)
         h.addWidget(self.pages, 1)
-        self.go(0)
+        self._restore()
+
+    def _restore(self):
+        """Come back the way you left it: window size and place, page, unsent request."""
+        st = config.load().get("app") or {}
+        geo = st.get("geometry")
+        if geo:
+            from PySide6.QtCore import QByteArray
+            self.restoreGeometry(QByteArray.fromBase64(geo.encode("ascii")))
+        if st.get("draft"):
+            self.run.prompt.setPlainText(st["draft"])
+        page = st.get("page") or 0
+        self.go(page if page in (0, 1, 2) else 0)
+
+    def _remember(self):
+        try:
+            config.update(app={"geometry": bytes(self.saveGeometry().toBase64()).decode("ascii"),
+                               "page": self.pages.currentIndex(),
+                               "draft": self.run.prompt.toPlainText()})
+        except OSError:
+            pass
 
     def go(self, i):
         self.nav.button(i).setChecked(True)
@@ -821,6 +1031,7 @@ class Main(QMainWindow):
             self.run.prompt.setFocus()
 
     def closeEvent(self, e):
+        self._remember()
         self.run.shutdown()
         super().closeEvent(e)
 
@@ -835,6 +1046,7 @@ def main():
     app.setFont(f)
     app.setStyleSheet(qss())
     w = Main()
+    app.aboutToQuit.connect(w._remember)       # also on logout / Ctrl+Q, not only the close button
     w.show()
     if "--screenshot" in sys.argv:            # docs: render each page to a PNG and quit
         out = Path(sys.argv[sys.argv.index("--screenshot") + 1])

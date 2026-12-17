@@ -22,6 +22,12 @@ DEFAULTS: dict = {
     "guard_model": None,         # None = the CLI's default reviewer; '' = off
     "transcripts": True,
     "overlay": True,
+    "servers": {},               # provider -> base URL override (local servers)
+    "app": {                     # the desktop app's window, restored when it reopens
+        "geometry": None,
+        "page": 0,
+        "draft": "",             # an unsent request in the Run box
+    },
     "hud": {
         "reduce_motion": False,
         "remember_position": True,
@@ -96,23 +102,51 @@ def _secrets() -> Path:
     return home() / "secrets.json"
 
 
-def openrouter_key() -> str:
+def _read_secrets() -> dict:
     try:
-        return json.loads(_secrets().read_text(encoding="utf-8")).get("openrouter_api_key", "")
+        return json.loads(_secrets().read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return ""
+        return {}
 
 
-def set_openrouter_key(key: str) -> None:
+def api_key(provider: str) -> str:
+    """The saved key for a provider (openrouter, openai, anthropic, gemini, …), or ''."""
+    return _read_secrets().get(f"{provider}_api_key", "")
+
+
+def set_api_key(provider: str, key: str) -> None:
+    """Save (or with '' remove) a provider's key, in a file only this user can read."""
+    data = _read_secrets()
+    if key:
+        data[f"{provider}_api_key"] = key
+    else:
+        data.pop(f"{provider}_api_key", None)
     p = _secrets()
     p.parent.mkdir(parents=True, exist_ok=True)
-    if not key:
+    if not data:
         p.unlink(missing_ok=True)
         return
     fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump({"openrouter_api_key": key}, f)
+        json.dump(data, f)
     try:
         os.chmod(p, 0o600)
     except OSError:
         pass
+
+
+def export_keys() -> None:
+    """Put saved keys into the environment (a key already in the environment wins)."""
+    from .model import PROVIDERS
+    for prov, (_, _, env, _) in PROVIDERS.items():
+        k = api_key(prov)
+        if env and k and not os.environ.get(env):
+            os.environ[env] = k
+
+
+def openrouter_key() -> str:
+    return api_key("openrouter")
+
+
+def set_openrouter_key(key: str) -> None:
+    set_api_key("openrouter", key)

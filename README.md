@@ -9,13 +9,13 @@ and typing while the model is still writing its answer. Move your mouse and it b
 press <kbd>Esc</kbd> <kbd>Esc</kbd> and it stops. It runs on open-weight models through
 OpenRouter's free tier, or on Claude through a locally installed Claude Code CLI.
 
-<p align="center"><a href="docs/demo.mp4"><img src="docs/demo.gif" width="860" alt="Demo: OpenDive searches Skyscanner for the cheapest direct flight from London to Malaysia"></a></p>
+<p align="center"><a href="docs/demo-skyscanner.mp4"><img src="docs/demo-skyscanner.gif" width="860" alt="Demo: OpenDive searches Skyscanner for the cheapest direct flight from London to Malaysia"></a></p>
 
 <p align="center"><sub><b>Demo</b> on a real site: <i>"On Skyscanner, find the cheapest direct one-way flight from London
 to Malaysia leaving in the next week."</i> Claude Sonnet via the Claude Code CLI. It picks Malaysia, switches to one way and
 direct, searches, opens the whole-week price view, closes a pop-up, waits for the live results and reports
 Malaysia Airlines LHR→KUL, 24 Dec, £859, noting which days it checked live and which came from cached prices.
-55 s, 32 actions, nothing booked. GIF at 2× speed; <a href="docs/demo.mp4">the MP4</a> is real time.</sub></p>
+55 s, 32 actions, nothing booked. GIF at 2× speed; <a href="docs/demo-skyscanner.mp4">the MP4</a> is real time.</sub></p>
 
 <p align="center"><a href="docs/captcha.mp4"><img src="docs/captcha.gif" width="420" alt="OpenDive passing a CAPTCHA-style test page: checkbox, tile selection, distorted text and a slider puzzle"></a></p>
 
@@ -110,6 +110,23 @@ or use the terminal:
 ```
 
 Settings you save in the app become the defaults for these flags; a flag you pass still wins.
+The app also remembers its window, the page you were on, an unsent request and where you dragged the pill.
+
+### Models and providers
+
+Pick a provider and model in the app (Settings → Model), or pass `--model provider:model`:
+
+| provider | `--model` example | key |
+|---|---|---|
+| Claude Code (your Claude login) | `claude-code:sonnet`, `claude-code:opus`, `claude-code:claude-haiku-5-5` | none |
+| OpenRouter | `google/gemma-4-31b-it:free` (no prefix) | `OPENROUTER_API_KEY` |
+| OpenAI · Anthropic API · Google Gemini · Groq · Mistral · Together AI · xAI | `openai:<model>`, `anthropic:claude-sonnet-5-5`, `gemini:<model>`, … | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, … |
+| Ollama (local) | `ollama:qwen2.5vl:7b` | none |
+| LM Studio (local) | `lmstudio:<model>` | none |
+| Any OpenAI-compatible server (llama.cpp, vLLM, …) | `local:<model>` with `OPENDIVE_LOCAL_URL=http://host:port/v1` | optional `LOCAL_API_KEY` |
+
+The app lists each provider's or server's models for you (Refresh re-asks a local server) and saves keys in a file only
+you can read. Use a model that accepts images: OpenDive works from screenshots.
 
 | flag | meaning |
 |---|---|
