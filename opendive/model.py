@@ -248,10 +248,20 @@ class ClaudeCodeClient:
         self.proc.stdin.flush()
         self._busy = True
         first = True
+        import queue as _q
+        deadline = time.monotonic() + 120
         while True:
             if should_abort():
                 return                      # remainder is drained on the next call
-            ev = self._next()
+            try:
+                ev = self._events.get(timeout=0.05)   # short polls, so Stop works mid-thought
+            except _q.Empty:
+                if time.monotonic() > deadline:
+                    raise ModelError("claude CLI timed out")
+                continue
+            if ev is None:
+                raise ModelError("claude CLI exited")
+            deadline = time.monotonic() + 120
             kind = ev.get("type")
             if kind == "result":
                 self._busy = False

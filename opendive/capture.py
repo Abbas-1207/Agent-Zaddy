@@ -50,6 +50,8 @@ class ScreenStream:
         self.last_significant_t = 0.0         # last change bigger than a caret/spinner
         self.significant_frac = 0.002         # fraction of (subsampled) pixels that must change
         self._want = threading.Event()        # someone needs a fresh frame right now
+        self._ignore: dict = {}               # key -> ((x, y, w, h) screen rect, expiry or None)
+        self._prev_cmp = None
         self.screen_w = self.screen_h = 0
         self.scale = 1.0          # model px * scale = screen px
         self.offset = (0, 0)
@@ -65,6 +67,34 @@ class ScreenStream:
 
     def stop(self):
         self._stop.set()
+
+    def ignore(self, key: str, rect, ttl: float | None = None):
+        """Leave a screen rect out of change detection, e.g. OpenDive's own animated HUD,
+        which would otherwise make every 'wait until the screen settles' run to its timeout.
+        The model still sees it in the frames. rect=None removes it."""
+        with self._lock:
+            if rect is None:
+                self._ignore.pop(key, None)
+            else:
+                self._ignore[key] = (tuple(rect), time.monotonic() + ttl if ttl else None)
+
+    def _masked(self, raw):
+        """The grab's pixels with ignored rects blanked (bytes for exact compare, array or None)."""
+        now = time.monotonic()
+        with self._lock:
+            for k in [k for k, (_, exp) in self._ignore.items() if exp is not None and exp < now]:
+                del self._ignore[k]
+            rects = [r for r, _ in self._ignore.values()]
+        if not rects:
+            return raw.bgra, None
+        a = np.frombuffer(raw.bgra, np.uint8).reshape(raw.height, raw.width, 4).copy()
+        fx, fy = raw.width / max(1, self.screen_w), raw.height / max(1, self.screen_h)
+        for x, y, w, h in rects:
+            x0 = max(0, int((x - self.offset[0]) * fx)); y0 = max(0, int((y - self.offset[1]) * fy))
+            x1 = min(raw.width, int((x - self.offset[0] + w) * fx) + 1); y1 = min(raw.height, int((y - self.offset[1] + h) * fy) + 1)
+            if x1 > x0 and y1 > y0:
+                a[y0:y1, x0:x1] = 0
+        return a.tobytes(), a
 
     # -- capture thread --------------------------------------------------
     def _run(self):
@@ -84,11 +114,15 @@ class ScreenStream:
                 bgra = raw.bgra
                 # Exact comparison: a mean-diff on a thumbnail missed small changes
                 # (typed characters, a list scrolling) and left the model on stale frames.
-                changed = bgra != self._prev
+                cmp, arr = self._masked(raw)      # OpenDive's own HUD doesn't count as a change
+                changed = cmp != self._prev_cmp
                 if changed:
+                    self._prev_cmp = cmp
                     # Settle detection ignores tiny changes (blinking caret, tab spinner,
                     # small animations) that would otherwise keep a page "busy" forever.
-                    small = np.frombuffer(bgra, np.uint8).reshape(raw.height, raw.width, 4)[::4, ::4, :3]
+                    if arr is None:
+                        arr = np.frombuffer(bgra, np.uint8).reshape(raw.height, raw.width, 4)
+                    small = arr[::4, ::4, :3]
                     if self._prev_small is None or np.any(small != self._prev_small, axis=2).mean() > self.significant_frac:
                         self.last_significant_t = t0
                     self._prev_small = small.copy()
@@ -145,17 +179,17 @@ class ScreenStream:
             time.sleep(0.03)
         return False
 
-    def wait_significant(self, after: float, timeout: float) -> bool:
+    def wait_significant(self, after: float, timeout: float, abort=lambda: False) -> bool:
         """Wait for a significant change to *start* after `after` (e.g. a page beginning
         to paint after Enter). Returns False if none came within `timeout`."""
         end = time.monotonic() + timeout
-        while time.monotonic() < end:
+        while time.monotonic() < end and not abort():
             if self.last_significant_t > after:
                 return True
             time.sleep(0.02)
         return False
 
-    def wait_settled(self, quiet: float = 0.35, timeout: float = 3.0):
+    def wait_settled(self, quiet: float = 0.35, timeout: float = 3.0, abort=lambda: False):
         """Return once the screen has been unchanged for `quiet` seconds *counted from now*.
 
         Counting from the call (not from the last change) matters: right after a
@@ -163,7 +197,7 @@ class ScreenStream:
         would otherwise return at once and hand the model a stale screen."""
         start = time.monotonic()
         end = start + timeout
-        while time.monotonic() < end:
+        while time.monotonic() < end and not abort():
             last = max(self.last_significant_t, start)
             if time.monotonic() - last >= quiet:
                 return

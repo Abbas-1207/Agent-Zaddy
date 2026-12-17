@@ -9,10 +9,18 @@ and typing while the model is still writing its answer. Move your mouse and it b
 press <kbd>Esc</kbd> <kbd>Esc</kbd> and it stops. It runs on open-weight models through
 OpenRouter's free tier, or on Claude through a locally installed Claude Code CLI.
 
-<p align="center"><img src="docs/hud.png" width="620" alt="OpenDive's floating HUD: listening with a live caption, thinking, working, a confirmation countdown, done"></p>
+<p align="center"><a href="docs/demo.mp4"><img src="docs/demo.gif" width="860" alt="Demo: OpenDive fills in and books a flight form in Chrome"></a></p>
 
-<p align="center"><sub>The HUD floats at the bottom of the screen: your live caption, what the agent is doing,
-a cancellable countdown before consequential actions, and a Stop button. It never takes keyboard focus.</sub></p>
+<p align="center"><sub><b>Demo</b> (real time, not sped up): <i>"Book a flight from Oslo to Lisbon for 2 passengers in Business class
+with a window seat."</i> Claude Sonnet via the Claude Code CLI, on a sandbox display with a local test page.
+It dismisses the cookie banner, fills the form, pauses with a cancellable countdown before booking,
+and shows its summary. 12.8 s, 10 actions, 4 model calls. <a href="docs/demo.mp4">MP4</a></sub></p>
+
+<p align="center"><img src="docs/hud.png" width="460" alt="The pill: ready, listening with a live caption, working, confirming, asking a question with options, and a finished message"></p>
+
+<p align="center"><sub>The pill: ready · listening (live caption) · working · confirm (Esc cancels) · a question with
+answer options and a text box · a long final message. Drag it anywhere; it never takes keyboard focus
+except while you type an answer.</sub></p>
 
 A real run on a sandbox display, using Claude Haiku via the Claude Code CLI. An `xmessage` dialog
 offered Cancel / Later / Install update, and its exit code confirmed "Install update" was clicked.
@@ -109,8 +117,9 @@ benchmarked and improved on any model.
 | **17–26× faster** reaction time from a rebuilt real-time inference stack. | **Streamed action execution.** The model writes one JSON action per line, and each runs as soon as its line finishes streaming. The model plans *chunks* (fill a whole form in one reply) and only asks for a new look when the next step depends on an unseen screen. New input cancels the request in flight. |
 | — | **Settle-aware waiting.** A `wait` ends as soon as the screen stops changing instead of sleeping blind. After every chunk, the agent waits until the result of its *last* action has painted. |
 | Default / Fastest speed tiers. | `--speed default` / `--speed fastest` (smaller frames, fewer per look, instant cursor). |
-| A floating control with on-screen overlays, circles and text replies. | `overlay_qt.py`: a translucent HUD pill (state orb, mic waveform, live caption, current action, Stop button), rings that ripple around click targets, a red countdown for confirmations. It never takes focus and the rings are click-through. `overlay.py` is a Tk fallback. |
-| **User input always wins.** Moving the mouse overrides; Esc twice stops. | Listeners separate your input from injected input. Your input pauses the agent until you've been idle for 1.5 s; <kbd>Esc</kbd><kbd>Esc</kbd> stops the task. |
+| A floating control with on-screen overlays, circles and text replies. | `overlay_qt.py`: a small draggable pill (status dot, mic waveform, live caption, current action, Stop button) that grows into a card for questions and long answers, rings around click targets, and a red countdown for confirmations. It never takes focus and the rings are click-through. `overlay.py` is a Tk fallback. |
+| Asks when it needs you. | An `ask` action shows the question on the pill with clickable options and a text box. You can also type the answer in the terminal (or say it). The agent waits for your answer instead of guessing. |
+| **User input always wins.** Moving the mouse overrides; Esc twice stops. | Listeners separate your input from injected input. Your input pauses the agent until you've been idle for 1.5 s. <kbd>Esc</kbd><kbd>Esc</kbd> or the pill's Stop button stops the task within about 0.25 s, even while the model is still thinking (tested in `tests/e2e_sandbox.py`). |
 | Real-time safeguards (a fast probe, then a reasoning reviewer). Pauses for review before sending messages or permanently deleting. | `guard.py`: zero-latency rules on every action (destructive-command blocklist, consequential keywords, the model's own `confirm` flag), then an optional LLM reviewer for flagged actions only, then a 3-second countdown that <kbd>Esc</kbd> cancels. Only the user gives instructions; on-screen text is data. |
 
 Out of scope, because it needs things only OpenAI has: a video-native model, safety probes on
@@ -147,6 +156,14 @@ These are the measured fixes that took the agent from flaky to reliable:
 9. **Use XTest for keyboard input.** pynput sends characters as synthetic `XSendEvent`s, which many apps
    ignore. OpenDive injects real key events and remaps a spare keycode for characters that aren't in the layout.
 10. **A malformed action must not kill the task.** It's returned to the model as an error, and it retries.
+11. **Your own UI must not count as screen activity.** The animated pill kept every "wait until the
+    screen settles" running to its 4 s timeout on a real desktop (measured: 4.01 s per wait with the pill
+    animating, 0.45 s without). The screen watcher now leaves the pill and click rings out of change
+    detection. The same one-click task went from 15.1 s to 3.3 s.
+12. **Check that a launcher actually opened before typing into it.** On a real desktop the Super key
+    sometimes didn't open the app menu, and the app name was typed into the chat window that still
+    had focus. After a launcher key the agent now waits for the screen to change; if nothing happens
+    it stops and looks instead of typing.
 
 ## Benchmarks
 

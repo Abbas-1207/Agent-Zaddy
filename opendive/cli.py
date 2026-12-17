@@ -109,9 +109,11 @@ def main(argv=None):
                           display=args.display).start()
     ex = Executor(stream.to_screen, cursor_speed=sp["cursor"])
     ex.start_listeners()
-    ov = Overlay(args.overlay, display=args.display, on_stop=lambda: ex.stopped.set())
-    ov.state("listening" if args.voice else "ready")
     inbox: queue.Queue = queue.Queue()
+    ov = Overlay(args.overlay, display=args.display, on_stop=lambda: ex.stopped.set(),
+                 on_answer=lambda text: inbox.put(("text", text, time.monotonic(), "pill")))
+    ov.attach(stream)
+    ov.state("listening" if args.voice else "ready")
     settings = Settings(mode=args.mode, frames=sp["frames"], jpeg_quality=sp["jpeg"],
                         settle_quiet=sp["quiet"], max_steps=args.max_steps,
                         confirm_seconds=args.confirm_seconds, coords=native_coords(model))
@@ -150,14 +152,15 @@ def main(argv=None):
             threading.Thread(target=pump_level, daemon=True).start()
 
     interactive = args.interactive or (args.voice and not args.voice_file) or not (args.task or args.voice_file)
-    if interactive:
+    if interactive or sys.stdin.isatty():
         def read_stdin():
             for line in sys.stdin:
                 if line.strip():
                     inbox.put(("text", line.strip(), time.monotonic()))
             inbox.put(("text", "/quit", time.monotonic()))
         threading.Thread(target=read_stdin, daemon=True).start()
-        print(f"opendive · {model} · {args.mode}/{args.speed} · type a request (Esc Esc stops, Ctrl+C quits)")
+        if interactive:
+            print(f"opendive · {model} · {args.mode}/{args.speed} · type a request (Esc Esc stops, Ctrl+C quits)")
 
     task = " ".join(args.task) or None
     try:
@@ -175,7 +178,7 @@ def main(argv=None):
         pass
     finally:
         if ov.enabled:
-            time.sleep(1.5)                   # let the final "done"/"stopped" state show
+            time.sleep(3.0)                   # let the final message on the pill be read
         stream.stop(); ex.stop_listeners(); ov.close()
         if mic:
             mic.stop()

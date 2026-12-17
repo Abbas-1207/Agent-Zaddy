@@ -8,6 +8,7 @@ A scripted 'model' streams actions token-by-token; we check that
   * Esc Esc stops the task.
 """
 import json
+import threading
 import os
 import queue
 import subprocess
@@ -89,6 +90,7 @@ def main():
     time.sleep(1.5)
     STREAM = ScreenStream(fps=6).start()
     OVERLAY = Overlay(not os.environ.get("NOOV"))
+    OVERLAY.attach(STREAM)
     results = {}
 
     # 1. type + guarded send ------------------------------------------------
@@ -145,11 +147,50 @@ def main():
     ag.run_task("block test"); ex.stop_listeners()
     results["blocked_rm_rf"] = any("blocked" in m for _, m in logs)
 
+    # 5. a launcher key that opens nothing must not be followed by blind typing -------
+    print("5) Super opens nothing -> no blind typing")
+    turns = [[{"a": "key", "keys": "super"}, {"a": "type", "text": "chrome\n"}], [{"a": "done", "text": "x"}]]
+    ag, client, ex, logs = make_agent(turns)
+    ag.run_task("launcher test"); ex.stop_listeners()
+    results["no_blind_typing"] = not any('"a": "type"' in m for _, m in logs)
+
+    # 6. Stop works while the model is still thinking (a backend that ignores should_abort)
+    print("6) Stop during a slow model call")
+    class Thinker(ScriptedClient):
+        def stream_text(self, messages, should_abort=lambda: False):
+            self.calls += 1
+            time.sleep(6)                       # no tokens yet, no abort checks
+            yield json.dumps({"a": "done", "text": "too late"})
+    ag, client, ex, logs = make_agent([])
+    ag.c = Thinker([])
+    threading.Timer(0.8, ex.stopped.set).start()
+    t0 = time.monotonic(); ag.run_task("slow"); ex.stop_listeners()
+    results["stop_latency_s"] = round(time.monotonic() - t0 - 0.8, 2)
+
+    # 7. the agent asks; the user answers by clicking an option on the pill (Qt HUD only)
+    if getattr(OVERLAY, "kind", "") == "qt":
+        print("7) question answered on the pill")
+        turns = [[{"a": "ask", "text": "Which colour?", "options": ["Red", "Blue"]}], [{"a": "done", "text": "ok"}]]
+        ag, client, ex, logs = make_agent(turns)
+        OVERLAY.on_answer = lambda t: ag.inbox.put(("text", t, time.monotonic(), "pill"))
+        def answer():
+            time.sleep(2.0)
+            gx, gy, gw, gh = OVERLAY.geom          # first option chip: below the header and one text line
+            xtest(f"""
+xtest.fake_input(d, X.MotionNotify, x={gx + 4 + 16 + 25}, y={gy + 4 + 40 + 2 + 20 + 12 + 14}); d.sync(); time.sleep(0.15)
+xtest.fake_input(d, X.ButtonPress, 1); d.sync(); time.sleep(0.05); xtest.fake_input(d, X.ButtonRelease, 1)""")
+        threading.Thread(target=answer, daemon=True).start()
+        ag.run_task("pick a colour"); ex.stop_listeners()
+        results["answered_on_pill"] = ag.goal == [] and any("ok" in m for _, m in logs) and client.calls == 2
+    else:
+        results["answered_on_pill"] = True
+
     STREAM.stop(); OVERLAY.close(); app.terminate()
     print(json.dumps(results, indent=2))
     ok = (results["sent_text"] == "hello from opendive\nsecond line, ASCII!? (ok)" and results["acted_before_stream_end"]
           and results["guard_paused"] and results["override_paused"] and results["esc_esc_stopped"]
-          and results["blocked_rm_rf"] and results["done"])
+          and results["blocked_rm_rf"] and results["done"] and results["no_blind_typing"]
+          and results["stop_latency_s"] < 0.5 and results["answered_on_pill"])
     print("PASS" if ok else "FAIL")
     sys.exit(0 if ok else 1)
 

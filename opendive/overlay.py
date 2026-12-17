@@ -34,9 +34,12 @@ import time
 class Overlay:
     """Fire-and-forget commands to the HUD process. Every method is a no-op when disabled."""
 
-    def __init__(self, enabled: bool = True, display: str | None = None, on_stop=None):
+    def __init__(self, enabled: bool = True, display: str | None = None, on_stop=None, on_answer=None):
         self.proc = None
         self.on_stop = on_stop
+        self.on_answer = on_answer  # called with the text when the user answers a question on the pill
+        self.stream = None          # a ScreenStream told to ignore the HUD (see attach)
+        self.geom = None
         if not enabled:
             return
         env = {**os.environ, "DISPLAY": display} if display else None
@@ -58,10 +61,30 @@ class Overlay:
     def enabled(self) -> bool:
         return self.proc is not None and self.proc.poll() is None
 
+    def attach(self, stream):
+        """Keep the HUD and click rings out of `stream`'s change detection."""
+        self.stream = stream
+        if self.geom:
+            stream.ignore("hud", self.geom)
+
     def _read_events(self):
         for line in self.proc.stdout:
-            if line.strip() == "stop" and self.on_stop:
+            line = line.strip()
+            if line == "stop" and self.on_stop:
                 self.on_stop()
+            elif line.startswith("answer ") and self.on_answer:
+                try:
+                    self.on_answer(json.loads(line[7:]))
+                except json.JSONDecodeError:
+                    pass
+            elif line.startswith("geom "):
+                try:
+                    x, y, w, h = map(int, line.split()[1:5])
+                except ValueError:
+                    continue
+                self.geom = (x - 4, y - 4, w + 8, h + 8)
+                if self.stream:
+                    self.stream.ignore("hud", self.geom)
 
     def _send(self, **cmd):
         if self.enabled:
@@ -83,7 +106,12 @@ class Overlay:
         self._send(op="level", v=round(max(0.0, min(1.0, v)), 3))
 
     def ring(self, x, y, color="#7c9cff"):
+        if self.enabled and self.stream:
+            self.stream.ignore(f"ring{x},{y}", (x - 44, y - 44, 88, 88), ttl=0.6)
         self._send(op="ring", x=x, y=y, color=color)
+
+    def ask(self, text: str, options=()):
+        self._send(op="ask", text=text, options=list(options))
 
     def confirm(self, text: str, seconds: float):
         self._send(op="confirm", text=text, seconds=seconds)
@@ -120,6 +148,7 @@ STATES = {   # orb colour, label
     "confirm": ("#f87171", "Confirm"),
     "done": ("#34d399", "Done"),
     "stopped": ("#f87171", "Stopped"),
+    "ask": ("#60a5fa", "Question: answer in the terminal"),
 }
 BG = "#15171f"
 KEY = "#010203"          # colour-key for transparent corners (Windows/macOS)
@@ -242,6 +271,7 @@ def _serve():  # pragma: no cover - GUI
         pass
     px, py = (sw - W) // 2, sh - H - 36
     pill.geometry(f"{W}x{H}+{px}+{py}")
+    sys.stdout.write(f"geom {px} {py} {W} {H}\n"); sys.stdout.flush()
     cv = tk.Canvas(pill, width=W, height=H, bg=KEY if shaper.ws != "x11" else BG, highlightthickness=0, bd=0)
     cv.pack()
 
@@ -382,6 +412,8 @@ def _serve():  # pragma: no cover - GUI
             S["level"], S["level_t"] = float(cmd.get("v", 0)), time.monotonic()
         elif op == "ring":
             ring(cmd["x"], cmd["y"], cmd.get("color", "#7c9cff"))
+        elif op == "ask":
+            set_state("ask", cmd.get("text", ""))
         elif op == "confirm":
             S["confirm_len"] = float(cmd.get("seconds", 3))
             S["confirm_end"] = time.monotonic() + S["confirm_len"]
