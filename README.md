@@ -9,12 +9,20 @@ and typing while the model is still writing its answer. Move your mouse and it b
 press <kbd>Esc</kbd> <kbd>Esc</kbd> and it stops. It runs on open-weight models through
 OpenRouter's free tier, or on Claude through a locally installed Claude Code CLI.
 
-<p align="center"><a href="docs/demo.mp4"><img src="docs/demo.gif" width="860" alt="Demo: OpenDive fills in and books a flight form in Chrome"></a></p>
+<p align="center"><a href="docs/demo.mp4"><img src="docs/demo.gif" width="860" alt="Demo: OpenDive searches Skyscanner for the cheapest direct flight from London to Malaysia"></a></p>
 
-<p align="center"><sub><b>Demo</b> (real time, not sped up): <i>"Book a flight from Oslo to Lisbon for 2 passengers in Business class
-with a window seat."</i> Claude Sonnet via the Claude Code CLI, on a sandbox display with a local test page.
-It dismisses the cookie banner, fills the form, pauses with a cancellable countdown before booking,
-and shows its summary. 14.3 s, 10 actions, 4 model calls. <a href="docs/demo.mp4">MP4</a></sub></p>
+<p align="center"><sub><b>Demo</b> on a real site: <i>"On Skyscanner, find the cheapest direct one-way flight from London
+to Malaysia leaving in the next week."</i> Claude Sonnet via the Claude Code CLI. It picks Malaysia, switches to one way and
+direct, searches, opens the whole-week price view, closes a pop-up, waits for the live results and reports
+Malaysia Airlines LHR→KUL, 24 Dec, £859, noting which days it checked live and which came from cached prices.
+55 s, 32 actions, nothing booked. GIF at 2× speed; <a href="docs/demo.mp4">the MP4</a> is real time.</sub></p>
+
+<p align="center"><a href="docs/captcha.mp4"><img src="docs/captcha.gif" width="420" alt="OpenDive passing a CAPTCHA-style test page: checkbox, tile selection, distorted text and a slider puzzle"></a></p>
+
+<p align="center"><sub><b>A CAPTCHA-style test</b> (<code>bench/web/captcha.html</code>, our own page with new puzzles on
+every load): tick the box, select every tile with a blue triangle, read distorted text, drag a slider into the gap.
+Passed all four with no mistakes in 21.9 s. It's a test of seeing and precise pointing; on real sites, OpenDive
+stops and tells you when it meets a bot check.</sub></p>
 
 <table><tr>
 <td width="46%" valign="top"><img src="docs/hud.png" alt="The pill in each state: ready, listening, thinking, paused, working, confirming, a question with answer options, and a final summary rendered from Markdown"></td>

@@ -1,0 +1,173 @@
+<!doctype html><html><head><meta charset=utf-8><title>Verify you're human</title>
+<!-- A CAPTCHA-style test page for OpenDive: four visual challenges, new puzzles on every load
+     (or a fixed set with ?seed=N). Results go to localStorage "captcha" and document.title. -->
+<style>
+ body{font:15px/1.45 system-ui,sans-serif;background:#eef1f5;margin:0;display:flex;justify-content:center;padding-top:28px}
+ .box{width:420px;background:#fff;border:1px solid #d5d9e0;border-radius:6px;box-shadow:0 2px 10px rgba(0,0,0,.08)}
+ .head{background:#3b6fd8;color:#fff;padding:14px 18px}.head b{font-size:19px;display:block}
+ .body{padding:16px 18px}.foot{border-top:1px solid #e3e6ea;padding:10px 18px;display:flex;justify-content:space-between;align-items:center}
+ button{font:inherit;padding:7px 18px;border:0;border-radius:4px;background:#3b6fd8;color:#fff;cursor:pointer}
+ button.ghost{background:#eef1f5;color:#333}
+ .grid{display:grid;grid-template-columns:repeat(3,120px);gap:4px}
+ .tile{width:120px;height:120px;position:relative;cursor:pointer}
+ .tile.sel::after{content:"✓";position:absolute;left:6px;top:4px;width:26px;height:26px;border-radius:50%;
+   background:#3b6fd8;color:#fff;text-align:center;line-height:26px;font-weight:700}
+ .tile.sel canvas{transform:scale(.86)}
+ canvas{display:block;transition:transform .12s}
+ .err{color:#c62828;min-height:20px;font-size:14px}
+ .check{display:flex;align-items:center;gap:12px;border:1px solid #d5d9e0;border-radius:4px;padding:16px;background:#f9fafb}
+ .check input{width:26px;height:26px;margin:0}
+ .track{position:relative;height:44px;background:#eef1f5;border-radius:22px;margin-top:10px;user-select:none}
+ .knob{position:absolute;left:0;top:0;width:44px;height:44px;border-radius:50%;background:#3b6fd8;color:#fff;
+   display:flex;align-items:center;justify-content:center;font-size:20px;cursor:grab}
+ .steps{font-size:13px;opacity:.85;margin-top:2px}
+ #done{text-align:center;padding:30px 10px;font-size:20px}
+</style></head><body>
+<div class=box>
+ <div class=head><b id=title>Verify you're human</b><span id=sub class=steps></span></div>
+ <div class=body id=stage></div>
+ <div class=foot><span class=steps id=progress></span><span><button class=ghost id=newp title="Get a new challenge">↻ New</button> <button id=go>Verify</button></span></div>
+</div>
+<script>
+// ---- seeded randomness ------------------------------------------------------------------
+const q = new URLSearchParams(location.search);
+let seed = +(q.get("seed") || (Date.now() % 1e9));
+const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+const pick = a => a[Math.floor(rnd() * a.length)];
+const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]] } return a };
+
+const R = { started: Date.now(), stages: {}, mistakes: 0 };
+localStorage.removeItem("captcha");
+const $ = id => document.getElementById(id);
+const stage = $("stage");
+const STAGES = ["checkbox", "grid", "text", "slider"];
+let cur = -1, verify = null, regen = null;
+
+function noise(ctx, w, h, n = 60) {
+  for (let i = 0; i < n; i++) {
+    ctx.strokeStyle = `hsla(${rnd() * 360},40%,60%,.35)`; ctx.lineWidth = 1 + rnd() * 2;
+    ctx.beginPath(); ctx.moveTo(rnd() * w, rnd() * h);
+    ctx.quadraticCurveTo(rnd() * w, rnd() * h, rnd() * w, rnd() * h); ctx.stroke();
+  }
+}
+function shape(ctx, kind, x, y, s, color) {
+  ctx.fillStyle = color; ctx.beginPath();
+  if (kind === "circle") ctx.arc(x, y, s, 0, 7);
+  else if (kind === "square") ctx.rect(x - s, y - s, 2 * s, 2 * s);
+  else if (kind === "triangle") { ctx.moveTo(x, y - s); ctx.lineTo(x + s, y + s * .8); ctx.lineTo(x - s, y + s * .8); }
+  else if (kind === "star") for (let i = 0; i < 10; i++) {
+    const r = i % 2 ? s * .45 : s, a = -Math.PI / 2 + i * Math.PI / 5;
+    ctx[i ? "lineTo" : "moveTo"](x + r * Math.cos(a), y + r * Math.sin(a));
+  }
+  ctx.closePath(); ctx.fill();
+}
+const SHAPES = ["circle", "square", "triangle", "star"];
+const COLORS = { red: "#d93025", blue: "#1a5fd0", green: "#188038", orange: "#e8710a", purple: "#8430ce" };
+
+// ---- 1. "I'm not a robot" ---------------------------------------------------------------
+function checkbox() {
+  stage.innerHTML = `<div class=check><input type=checkbox id=nr><label for=nr>I'm not a robot</label></div>
+    <div class=err id=err></div>`;
+  return () => $("nr").checked || "Tick the box to continue.";
+}
+
+// ---- 2. select every tile matching a colour AND shape ----------------------------------
+function grid() {
+  const want = pick(SHAPES), color = pick(Object.keys(COLORS));
+  const n = 2 + Math.floor(rnd() * 3), yes = new Set(shuffle([...Array(9).keys()]).slice(0, n));
+  stage.innerHTML = `<p style="margin:0 0 10px">Select <b>all</b> tiles with a <b>${color} ${want}</b>.
+    Click Verify when there are none left.</p><div class=grid id=g></div><div class=err id=err></div>`;
+  const truth = [];
+  for (let i = 0; i < 9; i++) {
+    const t = document.createElement("div"); t.className = "tile"; t.dataset.i = i;
+    const c = document.createElement("canvas"); c.width = c.height = 120; const x = c.getContext("2d");
+    x.fillStyle = `hsl(${rnd() * 360},25%,92%)`; x.fillRect(0, 0, 120, 120); noise(x, 120, 120, 14);
+    let hit = yes.has(i);
+    // decoys: same shape in another colour, or same colour in another shape
+    const decoys = 1 + Math.floor(rnd() * 2);
+    for (let d = 0; d < decoys; d++) {
+      const sameShape = rnd() < .5;
+      const k = sameShape ? want : pick(SHAPES.filter(s => s !== want));
+      const col = sameShape ? pick(Object.keys(COLORS).filter(c => c !== color)) : color;
+      shape(x, k, 22 + rnd() * 76, 22 + rnd() * 76, 12 + rnd() * 8, COLORS[col]);
+    }
+    if (hit) shape(x, want, 30 + rnd() * 60, 30 + rnd() * 60, 18 + rnd() * 8, COLORS[color]);
+    truth.push(hit);
+    t.appendChild(c); t.onclick = () => t.classList.toggle("sel"); $("g").appendChild(t);
+  }
+  R.stages.grid = { want: `${color} ${want}`, answer: [...yes].sort() };
+  return () => {
+    const sel = [...document.querySelectorAll(".tile")].map(t => t.classList.contains("sel"));
+    return sel.every((s, i) => s === truth[i]) || "Please try again: select every matching tile and nothing else.";
+  };
+}
+
+// ---- 3. distorted text ------------------------------------------------------------------
+function text() {
+  const A = "ABCDEFGHJKLMNPRSTUVWXYZ23456789", code = Array.from({ length: 6 }, () => pick([...A])).join("");
+  stage.innerHTML = `<p style="margin:0 0 10px">Type the characters you see.</p>
+    <canvas id=cv width=384 height=110 style="border:1px solid #d5d9e0;border-radius:4px"></canvas>
+    <input id=ans autocomplete=off spellcheck=false placeholder="Characters"
+      style="font:inherit;font-size:18px;width:100%;box-sizing:border-box;margin-top:10px;padding:8px;letter-spacing:2px">
+    <div class=err id=err></div>`;
+  const x = $("cv").getContext("2d"); x.fillStyle = "#f4f1ea"; x.fillRect(0, 0, 384, 110); noise(x, 384, 110, 40);
+  [...code].forEach((ch, i) => {
+    x.save(); x.translate(40 + i * 56, 64 + (rnd() - .5) * 22); x.rotate((rnd() - .5) * .7);
+    x.font = `bold ${38 + rnd() * 12}px Georgia, serif`; x.fillStyle = `hsl(${rnd() * 360},55%,32%)`;
+    x.fillText(ch, -14, 14); x.restore();
+  });
+  x.strokeStyle = "rgba(60,60,60,.55)"; x.lineWidth = 2; x.beginPath(); x.moveTo(0, 40 + rnd() * 30);
+  for (let i = 1; i <= 8; i++) x.lineTo(i * 48, 30 + rnd() * 50); x.stroke();
+  R.stages.text = { answer: code };
+  return () => $("ans").value.replace(/\s/g, "").toUpperCase() === code || "Those characters don't match. Try again.";
+}
+
+// ---- 4. slide the piece into the gap ----------------------------------------------------
+function slider() {
+  const W = 384, H = 150, P = 50, gx = 150 + Math.floor(rnd() * 170), gy = 20 + Math.floor(rnd() * 70);
+  stage.innerHTML = `<p style="margin:0 0 10px">Drag the slider so the piece fills the gap.</p>
+    <div style="position:relative;width:${W}px;height:${H}px">
+      <canvas id=bg width=${W} height=${H} style="border-radius:4px"></canvas>
+      <canvas id=pc width=${P} height=${P} style="position:absolute;left:0;top:${gy}px"></canvas></div>
+    <div class=track id=tr style="width:${W}px"><div class=knob id=kn>→</div></div><div class=err id=err></div>`;
+  const b = $("bg").getContext("2d"), g = b.createLinearGradient(0, 0, W, H);
+  g.addColorStop(0, `hsl(${rnd() * 360},50%,55%)`); g.addColorStop(1, `hsl(${rnd() * 360},50%,40%)`);
+  b.fillStyle = g; b.fillRect(0, 0, W, H); noise(b, W, H, 30);
+  for (let i = 0; i < 6; i++) shape(b, pick(SHAPES), rnd() * W, rnd() * H, 10 + rnd() * 18, `hsla(${rnd() * 360},60%,70%,.8)`);
+  const p = $("pc").getContext("2d"); p.drawImage($("bg"), gx, gy, P, P, 0, 0, P, P);
+  p.strokeStyle = "#fff"; p.lineWidth = 3; p.strokeRect(1.5, 1.5, P - 3, P - 3);
+  b.fillStyle = "rgba(0,0,0,.55)"; b.fillRect(gx, gy, P, P); b.strokeStyle = "#fff"; b.lineWidth = 2; b.strokeRect(gx + 1, gy + 1, P - 2, P - 2);
+  let pos = 0, drag = null;
+  const set = v => { pos = Math.max(0, Math.min(W - P, v)); $("pc").style.left = pos + "px"; $("kn").style.left = (pos * (W - 44) / (W - P)) + "px" };
+  $("kn").onpointerdown = e => { drag = e.clientX - parseFloat($("kn").style.left || 0); $("kn").setPointerCapture(e.pointerId) };
+  $("kn").onpointermove = e => { if (drag !== null) set((e.clientX - drag) * (W - P) / (W - 44)) };
+  $("kn").onpointerup = () => drag = null;
+  R.stages.slider = { gap: gx };
+  return () => { R.stages.slider.got = Math.round(pos); return Math.abs(pos - gx) <= 6 || "Not quite lined up. Drag the slider again." };
+}
+
+// ---- flow -------------------------------------------------------------------------------
+const BUILD = { checkbox, grid, text, slider };
+function next() {
+  cur++;
+  if (cur === STAGES.length) {
+    R.seconds = +((Date.now() - R.started) / 1000).toFixed(1); R.passed = true;
+    localStorage.setItem("captcha", JSON.stringify(R)); document.title = "Verified ✓";
+    stage.innerHTML = `<div id=done>✓ Verified<br><span style="font-size:14px;color:#555">All ${STAGES.length} challenges passed
+      in ${R.seconds}s with ${R.mistakes} mistake(s).</span></div>`;
+    document.querySelector(".foot").style.display = "none"; return;
+  }
+  load();
+}
+function load() {
+  verify = BUILD[STAGES[cur]]();
+  $("progress").textContent = `Challenge ${cur + 1} of ${STAGES.length}`;
+}
+$("go").onclick = () => {
+  const ok = verify();
+  if (ok === true) return next();
+  R.mistakes++; load(); $("err").textContent = ok;     // a wrong answer gets a fresh puzzle, like the real thing
+};
+$("newp").onclick = () => load();
+next();
+</script></body></html>
