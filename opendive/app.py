@@ -20,7 +20,7 @@ from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QKeySequence, 
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QBoxLayout, QButtonGroup, QComboBox, QDoubleSpinBox, QFrame,
                                QInputDialog,
                                QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit, QListWidget,
-                               QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea,
+                               QListView, QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea,
                                QSizePolicy, QSplitter, QStackedWidget, QTextBrowser, QVBoxLayout, QWidget)
 
 from . import config
@@ -57,6 +57,22 @@ ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
 CHEVRON = (Path(__file__).parent / "assets" / "chevron-down.svg").as_posix()
+
+
+def light_palette() -> "QPalette":
+    """The app's own black-and-white palette, so a dark desktop theme can't recolour parts of it."""
+    from PySide6.QtGui import QPalette
+    pal = QPalette()
+    for group in (QPalette.Active, QPalette.Inactive, QPalette.Disabled):
+        dis = group == QPalette.Disabled
+        for role, col in ((QPalette.Window, PAPER), (QPalette.Base, PAPER), (QPalette.AlternateBase, GREY_100),
+                          (QPalette.Button, PAPER), (QPalette.ToolTipBase, INK), (QPalette.ToolTipText, PAPER),
+                          (QPalette.Highlight, INK), (QPalette.HighlightedText, PAPER),
+                          (QPalette.WindowText, GREY_400 if dis else INK), (QPalette.Text, GREY_400 if dis else INK),
+                          (QPalette.ButtonText, GREY_400 if dis else INK),
+                          (QPalette.PlaceholderText, GREY_400), (QPalette.Link, INK)):
+            pal.setColor(group, role, QColor(col))
+    return pal
 
 
 def qss() -> str:
@@ -97,19 +113,31 @@ def qss() -> str:
     QPushButton#seg:focus {{ border: 1px solid {INK}; }}
     QFrame#segbox {{ background: {GREY_100}; border-radius: 9px; }}
     QPlainTextEdit, QLineEdit, QComboBox, QDoubleSpinBox, QTextBrowser, QListWidget {{
-        background: {PAPER}; border: 1px solid {GREY_200}; border-radius: 10px; padding: 6px 10px;
+        background: {PAPER}; color: {INK}; border: 1px solid {GREY_200}; border-radius: 10px; padding: 6px 10px;
         selection-background-color: {INK}; selection-color: {PAPER}; }}
+    QLineEdit[echoMode="2"] {{ lineedit-password-character: 9679; }}
     QPlainTextEdit:focus, QLineEdit:focus, QComboBox:focus, QDoubleSpinBox:focus, QListWidget:focus {{
         border: 1px solid {INK}; }}
     QPlainTextEdit#prompt {{ font-size: 12pt; padding: 12px 14px; }}
     QPlainTextEdit#log {{ background: #FAFAFA; color: {GREY_700}; font-size: 9.5pt; }}
-    QComboBox {{ padding-right: 30px; }}
+    QComboBox {{ padding-right: 30px; combobox-popup: 0; }}
     QComboBox::drop-down {{ subcontrol-origin: padding; subcontrol-position: center right; border: none;
         width: 30px; }}
     QComboBox::down-arrow {{ image: url("{CHEVRON}"); width: 12px; height: 12px; }}
     QComboBox::down-arrow:on {{ top: 1px; }}
-    QComboBox QAbstractItemView {{ border: 1px solid {GREY_200}; selection-background-color: {INK};
-                                  selection-color: {PAPER}; outline: none; padding: 4px; }}
+    QComboBox:hover {{ border-color: {GREY_400}; }}
+    QComboBox:on {{ border-color: {INK}; }}
+    QComboBox QAbstractItemView {{ background: {PAPER}; color: {INK}; border: none;
+        outline: none; padding: 4px; selection-background-color: {INK};
+        selection-color: {PAPER}; }}
+    QComboBox QAbstractItemView::item {{ min-height: 30px; padding: 0 10px; border-radius: 7px; color: {INK}; }}
+    QComboBox QAbstractItemView::item:hover {{ background: {GREY_100}; color: {INK}; }}
+    QComboBox QAbstractItemView::item:selected {{ background: {INK}; color: {PAPER}; }}
+    QComboBox QAbstractItemView::separator {{ height: 1px; background: {GREY_200}; margin: 4px 8px; }}
+    QComboBox QFrame {{ background: {PAPER}; border: 1px solid {GREY_200}; }}
+    QToolTip {{ background: {INK}; color: {PAPER}; border: none; padding: 6px 8px; border-radius: 6px; }}
+    QMenu {{ background: {PAPER}; color: {INK}; border: 1px solid {GREY_200}; padding: 4px; }}
+    QMenu::item:selected {{ background: {INK}; color: {PAPER}; }}
     QListWidget {{ padding: 4px; outline: none; }}
     QListWidget::item {{ padding: 10px 10px; border-radius: 8px; }}
     QListWidget::item:selected {{ background: {INK}; color: {PAPER}; }}
@@ -999,6 +1027,10 @@ class Main(QMainWindow):
         sl.addWidget(label("Esc Esc stops OpenDive anywhere.", "hint"))
         h.addWidget(side)
         h.addWidget(self.pages, 1)
+        for combo in self.findChildren(QComboBox):   # a plain list view, so the item styles apply
+            view = QListView(combo)
+            view.setMouseTracking(True)
+            combo.setView(view)
         self._restore()
 
     def _restore(self):
@@ -1042,6 +1074,7 @@ def main():
     app.setDesktopFileName("opendive")         # matches opendive.desktop (panel pinning, icons)
     app.setWindowIcon(app_icon())
     app.setStyle("Fusion")
+    app.setPalette(light_palette())             # ignore the desktop's (possibly dark) colour scheme
     f = font(10)
     app.setFont(f)
     app.setStyleSheet(qss())
