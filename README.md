@@ -25,6 +25,7 @@ Each state has its own glyph, so it never relies on colour alone:
 ready ○ · listening (waveform) · thinking (spinner) · paused ‖ · working ● ·
 confirm (red, *Esc cancels*) · question ? · done ✓.
 
+When nothing is happening it shrinks to just its symbol and the Stop button, with no text.
 It never repeats what you said. It grows only to ask you something (click an option
 or type an answer) and to show the final summary, rendered from Markdown with clickable links.
 Drag it anywhere and it remembers the spot. It never takes keyboard focus, except while you

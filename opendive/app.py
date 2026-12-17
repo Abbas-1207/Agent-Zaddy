@@ -738,6 +738,7 @@ class Main(QMainWindow):
 def main():
     app = QApplication(sys.argv[:1])
     app.setApplicationName("OpenDive")
+    app.setDesktopFileName("opendive")         # matches opendive.desktop (panel pinning, icons)
     app.setWindowIcon(app_icon())
     app.setStyle("Fusion")
     f = font(10)

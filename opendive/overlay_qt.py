@@ -38,6 +38,7 @@ LABELS = {"ready": "Ready", "listening": "Listening", "thinking": "Thinking", "a
           "ask": "Question"}
 STATES = set(LABELS)
 W, H, R, M = 336, 40, 20, 16      # pill width / height / radius, shadow margin
+WI = 82                           # idle pill: just the state glyph and Stop, no text
 WX, PAD = 448, 18                 # card width, card padding
 CARD_R = 18
 SURFACE = QColor(12, 12, 13, 240)
@@ -140,9 +141,17 @@ class Hud(QWidget):
         self.resize(W + 2 * M, H + 2 * M)
         self._place()
         self._apply_mask()
+        self.state_t = time.monotonic()
         t = QTimer(self)
-        t.timeout.connect(self.update)
+        t.timeout.connect(self._tick)
         t.start(33)
+
+    def _tick(self):
+        # "Stopped" is feedback, not a lasting state: fall back to the idle pill.
+        if self.state == "stopped" and not self.expanded and time.monotonic() - self.state_t > 2.5:
+            self.set_state("ready", "")
+            self._relayout()
+        self.update()
 
     # ---------------------------------------------------------------- geometry
     def _place(self):
@@ -183,9 +192,14 @@ class Hud(QWidget):
             path.addRoundedRect(self.pill, self.radius, self.radius)
             self.setMask(QRegion(path.toFillPolygon().toPolygon()))
 
+    @property
+    def idle(self) -> bool:
+        """Nothing happening: no text, just the glyph and the Stop button."""
+        return not self.expanded and self.state in ("ready", "listening") and not self.text
+
     def _content_size(self):
         if not self.expanded:
-            return W, H
+            return (WI if self.idle else W), H
         inner = WX - 2 * PAD
         self.doc.setTextWidth(inner)
         scr_h = QGuiApplication.primaryScreen().availableGeometry().height()
@@ -333,6 +347,7 @@ class Hud(QWidget):
     # ---------------------------------------------------------------- protocol
     def set_state(self, state, text=None):
         self.state = state if state in STATES else "ready"
+        self.state_t = time.monotonic()
         if text is not None:
             self.text = text
 
@@ -372,6 +387,8 @@ class Hud(QWidget):
             self.conf_end = time.monotonic() + self.conf_len
             self.set_state("confirm", _plain(cmd.get("text", "")))
             self._collapse()
+        if op in ("state", "you", "agent", "confirm") and not self.expanded:
+            self._relayout()                  # idle (small, no text) <-> active (full width)
         self.raise_()
 
     def _dodge(self):
@@ -418,7 +435,7 @@ class Hud(QWidget):
         if hit == "btn":
             if self.expanded and self.state in ("done", "stopped"):
                 self.set_state("ready", "")
-                self._collapse()             # close a finished message
+                self._collapse()             # close a finished message: back to the idle pill
                 return
             _out("stop")
             self.set_state("stopped", "Stopping…")
@@ -582,7 +599,7 @@ class Hud(QWidget):
                 p.setPen(Qt.NoPen)
                 p.setBrush(QColor(DANGER))
                 p.drawRoundedRect(QRectF(pill.left() + R, pill.bottom() - 3, (self.pw - 2 * R) * frac, 1.5), 0.75, 0.75)
-            else:
+            elif not self.idle and self.pw >= W - 1:
                 text = self.text or LABELS[st]
                 p.setPen(TEXT if self.text else TEXT_2)
                 p.drawText(QRectF(tx, pill.top(), maxw, H), Qt.AlignVCenter | Qt.AlignLeft,
