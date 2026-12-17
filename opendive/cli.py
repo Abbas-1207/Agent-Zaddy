@@ -26,6 +26,7 @@ def main(argv=None):
                    help=f"policy model: an OpenRouter id (default {DEFAULT_MODEL}; {OMNI_MODEL} with --voice) "
                         "or claude-code:haiku / claude-code:sonnet to use the local Claude Code CLI")
     p.add_argument("--voice", action="store_true", help="listen on the microphone, with live transcription")
+    p.add_argument("--no-voice", dest="voice", action="store_false", help="don't listen, even if voice is on in settings")
     p.add_argument("--voice-file", default=None, help="play a 16-bit WAV as if spoken (implies --voice; demos/tests)")
     p.add_argument("--transcribe", choices=["auto", "local", "remote", "off"], default="auto",
                    help="speech-to-text: local faster-whisper (default when installed), remote OpenRouter audio "

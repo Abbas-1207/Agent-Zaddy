@@ -61,6 +61,11 @@ def qss() -> str:
     QPushButton#secondary {{ background: {PAPER}; color: {INK}; border: 1px solid {GREY_200}; border-radius: 10px;
                              padding: 9px 16px; font-weight: 500; }}
     QPushButton#secondary:hover {{ border-color: {INK}; }}
+    QPushButton#talk {{ background: {PAPER}; color: {INK}; border: 1px solid {GREY_200}; border-radius: 10px;
+        padding: 9px 16px; font-weight: 500; }}
+    QPushButton#talk:hover {{ border-color: {INK}; }}
+    QPushButton#talk:checked {{ background: {INK}; color: {PAPER}; border-color: {INK}; }}
+    QPushButton#talk:focus {{ border: 2px solid {INK}; }}
     QPushButton#secondary:disabled {{ color: {GREY_400}; border-color: {GREY_100}; }}
     QPushButton#primary:focus, QPushButton#secondary:focus {{ outline: none; border: 2px solid {INK}; }}
     QPushButton#seg {{ background: transparent; border: none; border-radius: 7px; padding: 6px 14px;
@@ -258,6 +263,7 @@ class RunPage(QWidget):
         self.proc: QProcess | None = None
         self.running = False
         self.waiting = False
+        self.session_voice, self.session_stamp = False, None
         lay = QVBoxLayout(self)
         lay.setContentsMargins(40, 36, 40, 32)
         lay.setSpacing(14)
@@ -284,7 +290,15 @@ class RunPage(QWidget):
         self.stop_btn.setToolTip("Stop the current task  (or Esc Esc anywhere)")
         self.stop_btn.setEnabled(False)
         self.stop_btn.clicked.connect(self.stop)
+        self.talk_btn = QPushButton("Talk")
+        self.talk_btn.setObjectName("talk")
+        self.talk_btn.setCheckable(True)
+        self.talk_btn.setCursor(Qt.PointingHandCursor)
+        self.talk_btn.setToolTip("Listen on the microphone: say what you want done, then pause  (Ctrl+T)")
+        self.talk_btn.toggled.connect(self.talk)
+        QShortcut(QKeySequence("Ctrl+T"), self, activated=self.talk_btn.toggle)
         row.addWidget(self.start_btn)
+        row.addWidget(self.talk_btn)
         row.addWidget(self.stop_btn)
         row.addSpacing(8)
         self.status = label("Idle. Your mouse and keyboard stay yours: move the mouse to pause it.", "muted")
@@ -292,6 +306,8 @@ class RunPage(QWidget):
         lay.addLayout(row)
         for seq in ("Ctrl+Return", "Ctrl+Enter"):
             QShortcut(QKeySequence(seq), self, activated=self.start)
+        if config.load().get("voice"):
+            QTimer.singleShot(300, lambda: self.talk_btn.setChecked(True))   # "listen when the app opens"
 
         lay.addSpacing(10)
         lay.addWidget(label("ACTIVITY", "h2"))
@@ -303,9 +319,21 @@ class RunPage(QWidget):
         lay.addWidget(self.log, 1)
 
     # session ---------------------------------------------------------------
-    def _ensure_session(self):
+    @staticmethod
+    def _config_stamp():
+        try:
+            return config.path().stat().st_mtime_ns
+        except OSError:
+            return None
+
+    def _ensure_session(self, voice: bool = False):
         if self.proc and self.proc.state() != QProcess.NotRunning:
-            return
+            same = self.session_voice == voice and self.session_stamp == self._config_stamp()
+            if same or self.running:
+                return
+            self.proc.finished.disconnect(self._ended)
+            self.shutdown()                  # settings or listening changed while idle: start afresh
+        self.session_voice, self.session_stamp = voice, self._config_stamp()
         self.proc = QProcess(self)
         env = QProcessEnvironment.systemEnvironment()
         env.insert("PYTHONUNBUFFERED", "1")
@@ -314,16 +342,26 @@ class RunPage(QWidget):
         self.proc.setProcessChannelMode(QProcess.MergedChannels)
         self.proc.readyReadStandardOutput.connect(self._read)
         self.proc.finished.connect(self._ended)
-        self.proc.start(sys.executable, ["-m", "opendive.cli", "-i"])
+        self.proc.start(sys.executable, ["-m", "opendive.cli", "-i", "--voice" if voice else "--no-voice"])
         self.proc.waitForStarted(5000)
-        self._append("Starting a session…")
+        self._append("Starting a session…" if not voice else "Starting to listen…")
+        if voice:
+            self.status.setText("Loading speech recognition… (a few seconds the first time)")
+
+    def talk(self, on: bool):
+        self.talk_btn.setText("Listening" if on else "Talk")
+        if on:
+            self._ensure_session(voice=True)
+        elif not self.running:
+            self.shutdown()
+            self.status.setText("Idle. Type a request, or click Talk and say it.")
 
     def start(self):
         text = " ".join(self.prompt.toPlainText().split())
         if not text:
             self.prompt.setFocus()
             return
-        self._ensure_session()
+        self._ensure_session(voice=self.talk_btn.isChecked())
         self.proc.write((text + "\n").encode("utf-8"))
         self._append(("Answer: " if self.waiting else "› ") + text)
         self.prompt.clear()
@@ -345,6 +383,8 @@ class RunPage(QWidget):
     def _set_running(self, on: bool, status: str, waiting: bool = False):
         self.running, self.waiting = on, waiting
         self.stop_btn.setEnabled(on)
+        if not on and self.talk_btn.isChecked() and status in ("Done.", "Stopped."):
+            status = status[:-1] + ". Still listening: say the next thing."
         self.start_btn.setText("Answer" if waiting else ("Send" if on else "Start"))
         self.status.setText(status)
 
@@ -359,6 +399,16 @@ class RunPage(QWidget):
             if not line.strip() or "Warning" in line or line.startswith("opendive ·"):
                 continue
             line = line.strip()
+            if line.startswith("🎙") and "listening" not in line:
+                continue                     # live partial captions: too chatty for the log
+            if line.startswith("🎙"):
+                self.status.setText("Listening. Say what you want done, then pause.")
+                continue
+            if line.startswith("🗣"):
+                said = line.split("you:", 1)[-1].split("   (", 1)[0].strip()
+                self._append("› " + said + "  (spoken)")
+                self._set_running(True, "Working… The pill shows what it's doing.")
+                continue
             if line.startswith("▸ "):
                 line = "   " + _describe_action(line[2:])
             self._append(line)
@@ -374,7 +424,13 @@ class RunPage(QWidget):
                 self.status.setText("Confirming… press Esc to cancel.")
 
     def _ended(self, *_):
+        if self.sender() is not self.proc:
+            return                           # an older session we replaced
         self._append("Session ended.")
+        self.talk_btn.blockSignals(True)
+        self.talk_btn.setChecked(False)
+        self.talk_btn.setText("Talk")
+        self.talk_btn.blockSignals(False)
         self._set_running(False, "Idle.")
 
 
@@ -615,8 +671,8 @@ class SettingsPage(QWidget):
         section("Voice")
         v = Toggle(bool(self.cfg.get("voice")), "Listen on the microphone")
         v.toggled.connect(lambda on: self.set(voice=on))
-        add(setting_row("Listen on the microphone", "Speak requests instead of typing. Speech is transcribed "
-                                                    "on this computer.", v))
+        add(setting_row("Listen when the app opens", "Start listening right away, as if you clicked Talk. "
+                                                    "Speech is transcribed on this computer; audio is never saved.", v))
         wm = QComboBox()
         for m in ("tiny", "base", "small", "medium"):
             wm.addItem(m.capitalize(), m)
