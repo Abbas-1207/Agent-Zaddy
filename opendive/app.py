@@ -17,7 +17,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QEasingCurve, QProcess, QProcessEnvironment, QPropertyAnimation, QRectF, QSize, Qt, QTimer, QUrl, Property, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QKeySequence, QPainter, QPen, QPixmap, QShortcut
-from PySide6.QtWidgets import (QAbstractButton, QApplication, QButtonGroup, QComboBox, QDoubleSpinBox, QFrame,
+from PySide6.QtWidgets import (QAbstractButton, QApplication, QBoxLayout, QButtonGroup, QComboBox, QDoubleSpinBox, QFrame,
                                QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea,
                                QSizePolicy, QSplitter, QStackedWidget, QTextBrowser, QVBoxLayout, QWidget)
@@ -26,12 +26,12 @@ from . import config
 from .ui_style import GREY_100, GREY_200, GREY_400, GREY_500, GREY_700, INK, PAPER, font, font_family
 
 MODELS = [  # (id, label, note)
-    ("claude-code:sonnet", "Claude Sonnet", "via your Claude Code login · no key needed"),
-    ("claude-code:haiku", "Claude Haiku", "via Claude Code · fastest"),
-    ("claude-code:opus", "Claude Opus", "via Claude Code · most careful"),
-    ("google/gemma-4-31b-it:free", "Gemma 4 31B", "OpenRouter · free tier"),
-    ("nvidia/nemotron-3.5-super-vl:free", "Nemotron 3.5 Super VL", "OpenRouter · free tier"),
-    ("nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", "Nemotron 3 Nano Omni", "OpenRouter · hears audio"),
+    ("claude-code:sonnet", "Claude Sonnet", "Claude Code"),
+    ("claude-code:haiku", "Claude Haiku", "Claude Code, fastest"),
+    ("claude-code:opus", "Claude Opus", "Claude Code, most careful"),
+    ("google/gemma-4-31b-it:free", "Gemma 4 31B", "OpenRouter, free"),
+    ("nvidia/nemotron-3.5-super-vl:free", "Nemotron 3.5 Super", "OpenRouter, free"),
+    ("nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", "Nemotron 3 Nano Omni", "OpenRouter, hears audio"),
 ]
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
@@ -102,6 +102,7 @@ class Toggle(QAbstractButton):
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.StrongFocus)
         self.setAccessibleName(label)
+        self.setFixedSize(40, 24)            # it's drawn at this size: never let a layout squeeze it
         self._pos = 1.0 if checked else 0.0
         self._anim = QPropertyAnimation(self, b"pos", self)
         self._anim.setDuration(160)
@@ -183,24 +184,51 @@ def rule():
     return f
 
 
+class SettingRow(QWidget):
+    """A labelled setting: title + helper text, and its control.
+
+    Side by side when there's room; when there isn't (narrow window, large text) the control
+    moves under the text instead of being squeezed or overlapping it."""
+
+    TEXT_MIN = 240
+
+    def __init__(self, title: str, hint: str, control: QWidget):
+        super().__init__()
+        self.control = control
+        self.box = QBoxLayout(QBoxLayout.LeftToRight, self)
+        self.box.setContentsMargins(0, 12, 0, 12)
+        self.box.setSpacing(24)
+        text_box = QWidget()
+        text_box.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        text = QVBoxLayout(text_box)
+        text.setContentsMargins(0, 0, 0, 0)
+        text.setSpacing(2)
+        t = label(title)
+        t.setFont(font(10, 550))
+        t.setBuddy(control)
+        text.addWidget(t)
+        if hint:
+            text.addWidget(label(hint, "hint"))
+        self.box.addWidget(text_box, 1)
+        control.setSizePolicy(QSizePolicy.Fixed if isinstance(control, Toggle) else QSizePolicy.Preferred,
+                              QSizePolicy.Fixed)
+        control.setMaximumWidth(max(control.minimumSizeHint().width(), 320))
+        self.box.addWidget(control, 0, Qt.AlignRight | Qt.AlignVCenter)
+        control.setAccessibleName(title)
+
+    def resizeEvent(self, e):
+        need = self.TEXT_MIN + self.box.spacing() + self.control.sizeHint().width()
+        wide = e.size().width() >= need
+        direction = QBoxLayout.LeftToRight if wide else QBoxLayout.TopToBottom
+        if self.box.direction() != direction:
+            self.box.setDirection(direction)
+            self.box.setSpacing(24 if wide else 8)
+            self.box.setAlignment(self.control, (Qt.AlignRight | Qt.AlignVCenter) if wide else Qt.AlignLeft)
+        super().resizeEvent(e)
+
+
 def setting_row(title: str, hint: str, control: QWidget) -> QWidget:
-    """A labelled setting: title + helper text on the left, the control on the right."""
-    row = QWidget()
-    lay = QHBoxLayout(row)
-    lay.setContentsMargins(0, 12, 0, 12)
-    lay.setSpacing(24)
-    text = QVBoxLayout()
-    text.setSpacing(2)
-    t = label(title)
-    t.setFont(font(10, 550))
-    t.setBuddy(control)
-    text.addWidget(t)
-    if hint:
-        text.addWidget(label(hint, "hint"))
-    lay.addLayout(text, 1)
-    lay.addWidget(control, 0, Qt.AlignRight | Qt.AlignVCenter)
-    control.setAccessibleName(title)
-    return row
+    return SettingRow(title, hint, control)
 
 
 def app_icon() -> QIcon:
@@ -508,6 +536,7 @@ class SettingsPage(QWidget):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)   # rows reflow instead
         outer.addWidget(scroll)
         body = QWidget()
         body.setObjectName("page")
@@ -539,16 +568,20 @@ class SettingsPage(QWidget):
         section("Model")
         self.model = QComboBox()
         self.model.setEditable(True)
-        self.model.setMinimumWidth(280)
+        self.model.setMinimumWidth(200)
+        self.model.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.model.setMinimumContentsLength(18)
         for mid, name, note in MODELS:
-            self.model.addItem(f"{name}  ·  {note}", mid)
+            self.model.addItem(f"{name} ({note})", mid)
         cur = self.cfg.get("model") or "claude-code:sonnet"
         idx = self.model.findData(cur)
         if idx >= 0:
             self.model.setCurrentIndex(idx)
         else:
             self.model.setEditText(cur)
-        self.model.currentIndexChanged.connect(lambda i: self.set(model=self.model.itemData(i)))
+        self.model.lineEdit().setCursorPosition(0)               # show the model's name, not the end
+        self.model.currentIndexChanged.connect(lambda i: (self.set(model=self.model.itemData(i)),
+                                                          self.model.lineEdit().setCursorPosition(0)))
         self.model.lineEdit().editingFinished.connect(self._model_typed)
         add(setting_row("Model", "Claude works through your Claude Code login. Others run on OpenRouter; "
                                  "you can also type any OpenRouter model id.", self.model))
@@ -616,13 +649,14 @@ class SettingsPage(QWidget):
 
         # Safety ---------------------------------------------------------------
         section("Safety")
-        cs = QDoubleSpinBox()
-        cs.setRange(1, 15)
-        cs.setSingleStep(1)
-        cs.setDecimals(0)
-        cs.setSuffix(" s")
-        cs.setValue(float(self.cfg.get("confirm_seconds", 3)))
-        cs.valueChanged.connect(lambda x: self.set(confirm_seconds=float(x)))
+        cs = QComboBox()
+        for sec in (2, 3, 5, 10):
+            cs.addItem(f"{sec} seconds", float(sec))
+        cur_s = float(self.cfg.get("confirm_seconds", 3))
+        if cs.findData(cur_s) < 0:
+            cs.addItem(f"{cur_s:g} seconds", cur_s)
+        cs.setCurrentIndex(cs.findData(cur_s))
+        cs.currentIndexChanged.connect(lambda i: self.set(confirm_seconds=float(cs.itemData(i))))
         add(setting_row("Pause before sending or deleting", "Before anything that sends, buys or deletes, "
                                                            "OpenDive waits this long. Press Esc to cancel.", cs))
         rv = Toggle(self.cfg.get("guard_model") != "", "Second-opinion check")

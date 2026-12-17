@@ -124,3 +124,31 @@ def test_app_builds_and_saves_settings(tmp_path, monkeypatch):
     assert config.cli_defaults()["speed"] == "fastest"
     assert "You" in A.transcript_html("- `12:00:00` **You (typed)**: hi\n- `12:00:01` **OpenDive**: done: **ok**")
     w.close()
+
+
+def test_settings_controls_never_overlap_text(tmp_path, monkeypatch):
+    """Every setting's control stays clear of its title/description, wide or narrow."""
+    import os
+    pytest = __import__("pytest")
+    pytest.importorskip("PySide6")
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setenv("OPENDIVE_HOME", str(tmp_path))
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from opendive import app as A
+    app.setStyleSheet(A.qss())
+    w = A.Main()
+    w.show()
+    w.go(2)
+    rows = w.settings.findChildren(A.SettingRow)
+    assert len(rows) >= 10
+    for width in (980, 560):
+        w.resize(width, 900)
+        for _ in range(3):
+            app.processEvents()
+        for row in rows:
+            text = row.box.itemAt(0).widget()
+            assert not text.geometry().intersects(row.control.geometry()), (width, row.control.accessibleName())
+            if isinstance(row.control, A.Toggle):
+                assert row.control.width() == 40
+    w.close()
