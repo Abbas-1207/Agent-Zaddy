@@ -77,6 +77,7 @@ def test_hud_renders_offscreen():
     hud = Hud(composited=True, settings={"reduce_motion": True, "remember_position": False})
     for cmd in [{"op": "state", "state": "listening"}, {"op": "level", "v": 0.8},
                 {"op": "you", "text": "open the browser"}, {"op": "state", "state": "thinking", "text": "Planning"},
+                {"op": "state", "state": "waiting", "text": "Waiting for the page to load"},
                 {"op": "confirm", "text": "Send it?", "seconds": 2}, {"op": "state", "state": "done", "text": "ok"}]:
         hud.handle(cmd)
         img = QImage(hud.width(), hud.height(), QImage.Format_ARGB32_Premultiplied)

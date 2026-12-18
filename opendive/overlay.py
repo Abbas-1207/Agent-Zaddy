@@ -102,7 +102,7 @@ class Overlay:
 
     # HUD
     def state(self, state: str, text: str | None = None):
-        """state: ready | listening | thinking | acting | paused | confirm | done | stopped"""
+        """state: ready | listening | thinking | acting | waiting | paused | confirm | done | stopped"""
         self._send(op="state", state=state, text=text)
 
     def you(self, text: str, partial: bool = False):
@@ -148,6 +148,7 @@ class Overlay:
 STATES = {   # orb colour, label
     "ready": ("#8a93a6", "Ready"),
     "listening": ("#4da3ff", "Listening"),
+    "waiting": ("#9ca3af", "Waiting"),
     "thinking": ("#a78bfa", "Thinking"),
     "acting": ("#34d399", "Working"),
     "paused": ("#fbbf24", "Paused: you're in control"),

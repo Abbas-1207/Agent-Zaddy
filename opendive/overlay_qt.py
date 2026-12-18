@@ -7,7 +7,7 @@ where. It never takes keyboard focus, except while you type an answer. Click rin
 input-transparent.
 
 JSON-lines protocol on stdin (the same as overlay.py):
-  {"op":"state","state":"thinking","text":"…"}  ready|listening|thinking|acting|paused|confirm|done|stopped
+  {"op":"state","state":"thinking","text":"…"}  ready|listening|thinking|acting|waiting|paused|confirm|done|stopped
   {"op":"ask","text":"Which one?","options":["A","B"]}
   {"op":"confirm","text":"Send the message?","seconds":3}
   {"op":"level","v":0.6}   {"op":"ring","x":500,"y":300}   {"op":"you","text":"…"} (never shown)
@@ -34,6 +34,7 @@ from . import config
 from .ui_style import DANGER, font
 
 LABELS = {"ready": "Ready", "listening": "Listening", "thinking": "Thinking", "acting": "Working",
+          "waiting": "Waiting",
           "paused": "Paused · you're in control", "confirm": "Confirm", "done": "Done", "stopped": "Stopped",
           "ask": "Question"}
 STATES = set(LABELS)
@@ -508,6 +509,12 @@ class Hud(QWidget):
                 p.drawEllipse(c, 3.5 + 6 * k, 3.5 + 6 * k)
             p.setBrush(white)
             p.drawEllipse(c, 3.5, 3.5)
+        elif st == "waiting":                 # three dots, brightening in turn
+            p.setPen(Qt.NoPen)
+            for i in range(3):
+                k = 0.6 if self.calm else 0.35 + 0.65 * max(0.0, math.sin(t * 5.0 - i * 0.9))
+                p.setBrush(QColor(255, 255, 255, int(255 * k)))
+                p.drawEllipse(QPointF(c.x() - 5 + i * 5, c.y()), 1.7, 1.7)
         elif st == "paused":
             p.setPen(Qt.NoPen)
             p.setBrush(white)

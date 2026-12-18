@@ -327,6 +327,7 @@ class Agent:
             return None
 
         if kind == "wait" and not a.get("fixed"):
+            self.ov.state("waiting", "Waiting for the screen to settle")
             return self._smart_wait(float(a.get("s", 1)))
 
         verdict, reason = guard.assess(a, self.recent_typed)
@@ -360,7 +361,7 @@ class Agent:
                 self.tx.event("cancelled by the user")
                 return f"CANCELLED by user: {kind}"
 
-        self.ov.state("acting", _describe(a))
+        self.ov.state("waiting" if kind == "wait" else "acting", _describe(a))
         try:
             res = self.x.run(a)
             self._last_action_end = time.monotonic()
@@ -369,6 +370,7 @@ class Agent:
                 # Don't type blind into whatever had focus: wait for the launcher to appear,
                 # and if it doesn't, end the chunk so the model looks before typing.
                 stop = self.x.stopped.is_set
+                self.ov.state("waiting", "Waiting for it to open")
                 if self.s.wait_significant(self._last_action_end, 2.5, abort=stop):
                     self.s.wait_settled(0.25, 1.5, abort=stop)
                     self._expect_change = 0.0
@@ -570,6 +572,7 @@ class Agent:
                 t_s = time.monotonic()
                 if self._expect_change:
                     # e.g. Enter in the address bar: wait for the new page to start painting
+                    self.ov.state("waiting", "Waiting for the page to load")
                     self.s.wait_significant(self._last_action_end, self._expect_change, abort=self.x.stopped.is_set)
                     self._expect_change = 0.0
                 self.s.wait_settled(self.cfg.settle_quiet, self.cfg.settle_timeout, abort=self.x.stopped.is_set)
