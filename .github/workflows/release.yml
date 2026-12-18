@@ -69,6 +69,12 @@ jobs:
         with:
           path: assets
           merge-multiple: true
+      - name: The tag matches the app's version
+        run: |
+          v=$(python3 -c "import re;print(re.search(r'\"(.+)\"', open('opendive/__init__.py').read()).group(1))")
+          test "v$v" = "${{ github.ref_name }}" || { echo "tag ${{ github.ref_name }} != version $v"; exit 1; }
+      - name: Checksums (the in-app updater verifies downloads against these)
+        run: cd assets && sha256sum OpenDive-* > SHA256SUMS.txt && cat SHA256SUMS.txt
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}

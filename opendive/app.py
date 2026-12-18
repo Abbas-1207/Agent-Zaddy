@@ -11,13 +11,14 @@ Launch:  opendive-app   (or  python -m opendive.app)
 from __future__ import annotations
 
 import os
+import time
 import re
 import sys
 from pathlib import Path
 
 from PySide6.QtCore import QEasingCurve, QProcess, QProcessEnvironment, QPropertyAnimation, QRectF, QSize, Qt, QTimer, QUrl, Property, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QKeySequence, QPainter, QPen, QPixmap, QShortcut
-from PySide6.QtWidgets import (QAbstractButton, QApplication, QBoxLayout, QButtonGroup, QComboBox, QDoubleSpinBox, QFrame,
+from PySide6.QtWidgets import (QAbstractButton, QApplication, QBoxLayout, QButtonGroup, QComboBox, QDialog, QDoubleSpinBox, QFrame,
                                QInputDialog,
                                QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                                QListView, QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea,
@@ -86,6 +87,8 @@ def qss() -> str:
     QLabel#h1 {{ font-size: 17pt; font-weight: 600; letter-spacing: -0.4px; }}
     QLabel#h2 {{ font-size: 8.5pt; font-weight: 650; color: {GREY_500}; letter-spacing: 0.8px; }}
     QLabel#muted {{ color: {GREY_500}; }}
+    QLabel#preview {{ border-radius: 10px; }}
+    QListWidget#schedules {{ border: 1px solid {GREY_200}; border-radius: 8px; padding: 4px; }}
     QFrame#sample {{ border: 1px solid {GREY_200}; border-radius: 12px; background: {PAPER}; }}
     QPushButton#link {{ background: transparent; border: none; color: {GREY_500}; padding: 8px 4px; }}
     QPushButton#link:hover {{ color: {INK}; text-decoration: underline; }}
@@ -368,6 +371,23 @@ class RunPage(QWidget):
         if config.load().get("voice"):
             QTimer.singleShot(300, lambda: self.talk_btn.setChecked(True))   # "listen when the app opens"
 
+        self.preview = QLabel()
+        self.preview.setObjectName("preview")
+        self.preview.setAccessibleName("Background screen")
+        self.preview.setToolTip("What OpenDive sees on its background screen (Beta: Background mode)")
+        self.preview.setFixedHeight(200)
+        self.preview.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        self.preview.setVisible(False)
+        self._preview_t = 0
+        lay.addSpacing(10)
+        self.preview_title = label("BACKGROUND SCREEN", "h2")
+        self.preview_title.setVisible(False)
+        lay.addWidget(self.preview_title)
+        lay.addWidget(self.preview)
+        t = QTimer(self)
+        t.timeout.connect(self._refresh_preview)
+        t.start(1000)
+
         lay.addSpacing(10)
         lay.addWidget(label("ACTIVITY", "h2"))
         self.log = QPlainTextEdit()
@@ -376,6 +396,23 @@ class RunPage(QWidget):
         self.log.setAccessibleName("Activity")
         self.log.setPlaceholderText("What OpenDive does shows up here.")
         lay.addWidget(self.log, 1)
+
+    def _refresh_preview(self):
+        from . import background
+        p = background.preview_path()
+        try:
+            st = p.stat()
+        except OSError:
+            st = None
+        live = st is not None and time.time() - st.st_mtime < 10 and self.proc is not None \
+            and self.proc.state() != QProcess.NotRunning
+        self.preview.setVisible(live)
+        self.preview_title.setVisible(live)
+        if live and st.st_mtime_ns != self._preview_t:
+            self._preview_t = st.st_mtime_ns
+            pm = QPixmap(str(p))
+            if not pm.isNull():
+                self.preview.setPixmap(pm.scaledToHeight(200, Qt.SmoothTransformation))
 
     # session ---------------------------------------------------------------
     @staticmethod
@@ -741,6 +778,8 @@ class SettingsPage(QWidget):
         self.url_box = add(self.url_row)
 
         self._models_ready.connect(self._fill_models)
+        self._update_ready.connect(self._on_update_any)
+        self._update_progress.connect(self._on_progress)
         self._model_cache: dict[str, list[str]] = {}
         cur_prov = self._provider_of(self.cfg.get("model") or "claude-code:sonnet")
         self.provider.blockSignals(True)
@@ -817,9 +856,268 @@ class SettingsPage(QWidget):
         tr.toggled.connect(lambda on: self.set(transcripts=on))
         add(setting_row("Keep transcripts", "A text record of each session, shown in History. "
                                             "Screens and audio are never saved.", tr))
+
+        # Beta -------------------------------------------------------------------
+        section("Beta")
+        lay.addSpacing(6)
+        note = label("Early features. They may change, and may not work everywhere yet.", "hint")
+        lay.addWidget(note)
+        from . import background
+        beta = self.cfg.get("beta") or {}
+        bg_ok, bg_why = background.available()
+        bgt = Toggle(bool(beta.get("background")) and bg_ok, "Background mode")
+        bgt.setEnabled(bg_ok)
+        bgt.toggled.connect(lambda on: self.set(beta={"background": on}))
+        add(setting_row("Background mode",
+                        "OpenDive works on its own invisible screen with its own browser, so you keep your mouse, "
+                        "keyboard and screen. Watch it on the Run page. "
+                        + ("Stop it with the Stop button: Esc Esc can't reach that screen." if bg_ok
+                           else f"Not available here: {bg_why}."), bgt))
+        signin = QPushButton("Open")
+        signin.setObjectName("secondary")
+        signin.setCursor(Qt.PointingHandCursor)
+        signin.setEnabled(bg_ok)
+        signin.clicked.connect(self._background_sign_in)
+        add(setting_row("Sign in to the background browser",
+                        "Opens the background browser on your screen, so you can sign in to sites it should use. "
+                        "Close it when you're done.", signin))
+
+        mem = Toggle(bool(beta.get("memory")), "Memory")
+        mem.toggled.connect(lambda on: self.set(beta={"memory": on}))
+        add(setting_row("Memory", "OpenDive learns about you as you use it (your name, the apps and sites you "
+                                  "use, how you like things done) and remembers it next time. Stored only on this "
+                                  "computer. Never passwords, codes or card numbers.", mem))
+        mw2 = QWidget()
+        ml2 = QHBoxLayout(mw2)
+        ml2.setContentsMargins(0, 0, 0, 0)
+        ml2.setSpacing(8)
+        view = QPushButton("View and edit")
+        view.setObjectName("secondary")
+        view.setCursor(Qt.PointingHandCursor)
+        view.clicked.connect(self._edit_memory)
+        forget = QPushButton("Forget everything")
+        forget.setObjectName("secondary")
+        forget.setCursor(Qt.PointingHandCursor)
+        forget.clicked.connect(self._forget_memory)
+        ml2.addWidget(view)
+        ml2.addWidget(forget)
+        self.mem_row = SettingRow("What it knows about you", "Nothing yet.", mw2)
+        add(self.mem_row)
+        self._memory_hint()
+
+        self.sched_list = QListWidget()
+        self.sched_list.setObjectName("schedules")
+        self.sched_list.setFixedHeight(92)
+        self.sched_list.setWordWrap(True)
+        self.sched_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.sched_list.setAccessibleName("Scheduled check-ins")
+        rm = QPushButton("Remove")
+        rm.setObjectName("secondary")
+        rm.setCursor(Qt.PointingHandCursor)
+        rm.clicked.connect(self._remove_schedule)
+        sched_row = SettingRow("Check-ins and schedules",
+                               "Ask for things later or on repeat (\"every morning at 9, check my calendar\"). "
+                               "They run while OpenDive is open. Select one to remove it.", rm)
+        box = add(sched_row)
+        box.layout().insertWidget(1, self.sched_list)
+        box.layout().insertSpacing(2, 12)
+        idle = Toggle(bool(beta.get("wait_for_idle", True)), "Wait until I'm away")
+        idle.toggled.connect(lambda on: self.set(beta={"wait_for_idle": on}))
+        add(setting_row("Don't start while I'm using the computer",
+                        "A check-in or schedule that comes due while you're using the mouse or keyboard waits until "
+                        "you've been away for a minute. Not needed in background mode.", idle))
+        self._refresh_schedules()
+
+        # Updates ------------------------------------------------------------------
+        section("Updates")
+        from . import __version__, update
+        uw = QWidget()
+        ul = QHBoxLayout(uw)
+        ul.setContentsMargins(0, 0, 0, 0)
+        ul.setSpacing(8)
+        self.update_btn = QPushButton("Check now")
+        self.update_btn.setObjectName("secondary")
+        self.update_btn.setCursor(Qt.PointingHandCursor)
+        self.update_btn.clicked.connect(self._update_clicked)
+        ul.addWidget(self.update_btn)
+        how = ("Downloaded app: installs the new version and restarts." if update.frozen() else
+               "Running from source: pulls the latest code with git.")
+        self.update_title = SettingRow(f"OpenDive {__version__}", how, uw)
+        add(self.update_title)
+        self.update_info = None
+        au = Toggle(bool((self.cfg.get("updates") or {}).get("auto_check", True)), "Check automatically")
+        au.toggled.connect(lambda on: self.set(updates={"auto_check": on}))
+        add(setting_row("Check for updates automatically", "Once a day, when the app opens.", au))
         lay.addStretch(1)
 
     _models_ready = Signal(str, list)
+    _update_ready = Signal(object, str)          # (info or None, error)
+    _update_progress = Signal(float)
+
+    # beta -----------------------------------------------------------------------
+    def _background_sign_in(self):
+        from . import background
+        if background.browser_in_use():
+            QMessageBox.information(self, "OpenDive", "The background browser is open in a background task. "
+                                                      "Stop that task first, then try again.")
+            return
+        try:
+            background.sign_in_browser()
+        except Exception as e:
+            QMessageBox.warning(self, "OpenDive", f"Couldn't open the browser: {e}")
+
+    def _memory_hint(self):
+        from . import memory
+        n = len(memory.load())
+        hint = self.mem_row.findChildren(QLabel, "hint")
+        if hint:
+            hint[0].setText(f"{n} fact{'s' if n != 1 else ''} saved." if n else "Nothing yet.")
+
+    def _edit_memory(self):
+        from . import memory
+        d = QDialog(self)
+        d.setWindowTitle("What OpenDive knows about you")
+        d.resize(560, 420)
+        v = QVBoxLayout(d)
+        v.addWidget(label("One fact per line. Delete a line to make OpenDive forget it.", "muted"))
+        ed = QPlainTextEdit("\n".join(memory.load()))
+        ed.setObjectName("prompt")
+        v.addWidget(ed, 1)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        cancel = QPushButton("Cancel")
+        cancel.setObjectName("secondary")
+        cancel.clicked.connect(d.reject)
+        ok = QPushButton("Save")
+        ok.setObjectName("primary")
+        ok.clicked.connect(d.accept)
+        row.addWidget(cancel)
+        row.addWidget(ok)
+        v.addLayout(row)
+        if d.exec():
+            facts = [ln.strip().lstrip("-").strip() for ln in ed.toPlainText().splitlines()]
+            memory.save([f for f in facts if f])
+            self._memory_hint()
+            self._flash("Saved")
+
+    def _forget_memory(self):
+        from . import memory
+        if QMessageBox.question(self, "OpenDive", "Forget everything OpenDive has learned about you?") \
+                == QMessageBox.Yes:
+            memory.clear()
+            self._memory_hint()
+            self._flash("Forgotten")
+
+    def _refresh_schedules(self):
+        from . import schedule
+        self.sched_list.clear()
+        items = sorted(schedule.load(), key=lambda i: i["next"])
+        for i in items:
+            it = QListWidgetItem(schedule.describe(i))
+            it.setData(Qt.UserRole, i["id"])
+            self.sched_list.addItem(it)
+        if not items:
+            it = QListWidgetItem("Nothing scheduled.")
+            it.setFlags(Qt.NoItemFlags)
+            self.sched_list.addItem(it)
+
+    def _remove_schedule(self):
+        from . import schedule
+        it = self.sched_list.currentItem()
+        if it and it.data(Qt.UserRole):
+            schedule.remove(it.data(Qt.UserRole))
+            self._refresh_schedules()
+            self._flash("Removed")
+
+    def showEvent(self, e):
+        self._refresh_schedules()
+        self._memory_hint()
+        super().showEvent(e)
+
+    # updates --------------------------------------------------------------------
+    def check_updates(self, quiet: bool = False):
+        import threading
+        from . import update
+        self.update_btn.setEnabled(False)
+        self.update_btn.setText("Checking…")
+
+        def go():
+            try:
+                self._update_ready.emit(update.check(), "quiet" if quiet else "")
+            except Exception as e:
+                self._update_ready.emit(None, ("quiet:" if quiet else "") + str(e)[:200])
+        threading.Thread(target=go, daemon=True).start()
+
+    def _on_update(self, info, err):
+        from . import update
+        self.update_btn.setEnabled(True)
+        hint = self.update_title.findChildren(QLabel, "hint")
+        if info is None:
+            self.update_btn.setText("Check now")
+            if not err.startswith("quiet") and hint:
+                hint[0].setText(f"Couldn't check: {err}")
+            return
+        config.update(updates={"last_check": time.time()})
+        self.update_info = info
+        if info["newer"]:
+            self.update_btn.setText(f"Install {info['latest']}")
+            self.update_btn.setObjectName("primary")
+            self.update_btn.style().unpolish(self.update_btn)
+            self.update_btn.style().polish(self.update_btn)
+            if hint:
+                hint[0].setText(f"Version {info['latest']} is available." +
+                                ("" if update.frozen() else " Installs with git pull."))
+            win = self.window()
+            if hasattr(win, "show_update_badge"):
+                win.show_update_badge(info["latest"])
+        else:
+            self.update_btn.setText("Check now")
+            if hint and err != "quiet":
+                hint[0].setText(f"You have the latest version ({info['current']}).")
+
+    def _update_clicked(self):
+        info = self.update_info
+        if not info or not info.get("newer"):
+            self.check_updates()
+            return
+        from . import update
+        if not update.frozen():
+            try:
+                msg = update.update_source()
+            except Exception as e:
+                QMessageBox.warning(self, "OpenDive", f"Couldn't update: {e}")
+                return
+            QMessageBox.information(self, "OpenDive", f"Updated ({msg}). Restart OpenDive to use it.")
+            return
+        import threading
+        self.update_btn.setEnabled(False)
+        self.update_btn.setText("Downloading…")
+
+        def go():
+            try:
+                exe = update.download_and_stage(info, progress=self._update_progress.emit)
+                self._update_ready.emit({"staged": str(exe)}, "")
+            except Exception as e:
+                self._update_ready.emit(None, f"update failed: {e}")
+        threading.Thread(target=go, daemon=True).start()
+
+    def _on_progress(self, f):
+        self.update_btn.setText(f"Downloading… {int(f * 100)}%")
+
+    def _on_update_any(self, info, err):
+        if info and "staged" in info:
+            from pathlib import Path as _P
+            from . import update
+            self.update_btn.setText("Restarting…")
+            update.restart_into(_P(info["staged"]))
+            QApplication.instance().quit()
+            return
+        if info is None and err.startswith("update failed"):
+            self.update_btn.setEnabled(True)
+            self.update_btn.setText("Try again")
+            QMessageBox.warning(self, "OpenDive", err)
+            return
+        self._on_update(info, err)
 
     @staticmethod
     def _provider_of(model_id: str) -> str:
@@ -1191,6 +1489,12 @@ class Main(QMainWindow):
             self.nav.addButton(b, i)
             sl.addWidget(b)
         sl.addStretch(1)
+        self.update_badge = QPushButton("")
+        self.update_badge.setObjectName("link")
+        self.update_badge.setCursor(Qt.PointingHandCursor)
+        self.update_badge.setVisible(False)
+        self.update_badge.clicked.connect(lambda: self.go(2))
+        sl.addWidget(self.update_badge)
         sl.addWidget(label("Esc Esc stops OpenDive anywhere.", "hint"))
         self.welcome = WelcomePage(self)
         self.welcome.ready = True
@@ -1203,6 +1507,7 @@ class Main(QMainWindow):
             view.setMouseTracking(True)
             combo.setView(view)
         self._restore()
+        QTimer.singleShot(4000, self._auto_check_updates)
 
     def _restore(self):
         """Come back the way you left it: window size and place, page, unsent request."""
@@ -1217,6 +1522,15 @@ class Main(QMainWindow):
         self.go(page if page in (0, 1, 2) else 0)
         if not st.get("onboarded"):
             self.start_onboarding()
+
+    def show_update_badge(self, version: str):
+        self.update_badge.setText(f"Update available: {version}")
+        self.update_badge.setVisible(True)
+
+    def _auto_check_updates(self):
+        up = config.load().get("updates") or {}
+        if up.get("auto_check", True) and time.time() - float(up.get("last_check") or 0) > 20 * 3600:
+            self.settings.check_updates(quiet=True)
 
     def start_onboarding(self):
         self.side.setVisible(False)
@@ -1251,6 +1565,8 @@ class Main(QMainWindow):
 
 
 def main():
+    from . import update
+    update.cleanup()                            # a finished update's leftovers
     app = QApplication(sys.argv[:1])
     app.setApplicationName("OpenDive")
     app.setDesktopFileName("opendive")         # matches opendive.desktop (panel pinning, icons)

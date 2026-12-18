@@ -41,6 +41,7 @@ class Overlay:
         self.stream = None          # a ScreenStream told to ignore the HUD (see attach)
         self.geom = None
         self.option_rects: list = []  # screen rects of the answer options on the pill
+        self.marks = True           # click rings / target boxes (off when the agent's screen isn't this one)
         if not enabled:
             return
         env = {**os.environ, "DISPLAY": display} if display else None
@@ -112,6 +113,8 @@ class Overlay:
         self._send(op="level", v=round(max(0.0, min(1.0, v)), 3))
 
     def ring(self, x, y, color="#7c9cff"):
+        if not self.marks:
+            return
         if self.enabled and self.stream:
             self.stream.ignore(f"ring{x},{y}", (x - 50, y - 50, 100, 100), ttl=0.75)
         self._send(op="ring", x=x, y=y, color=color)

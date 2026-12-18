@@ -146,6 +146,8 @@ you can read. Use a model that accepts images: OpenDive works from screenshots.
 | `--transcribe auto\|local\|remote\|off` | speech-to-text: local faster-whisper, an OpenRouter audio model, or none (raw audio to an audio model) |
 | `--whisper-model` / `--caption-model` | Whisper sizes for the final transcript (default `base`) and live captions (default `tiny`) |
 | `--language` | spoken language (default: auto-detect) |
+| `--background` / `--memory` | Beta: work on a private background screen (Linux); remember facts about you |
+| `--no-schedules` | don't run saved schedules in this session |
 | `--transcript PATH` / `--no-transcript` | where the session transcript goes, or don't write one |
 | `--guard-model` | second-stage safety reviewer (`''` to disable; rules and countdown still apply) |
 | `--confirm-seconds` | length of the cancellable pause before consequential actions |
@@ -365,6 +367,43 @@ The Claude backend was then used to iterate on the harness quickly, and those fi
 settling, navigation, URL entry) help every model. Re-running the open-model suite on the final
 code is the top item on the roadmap.
 
+
+## Check-ins, schedules and Beta features
+
+**Check-ins.** For anything slow (a download, an install, a build, waiting for a reply), the agent doesn't sit in
+a long wait. It says when it will look again and frees your screen meanwhile. The pill shows *Back at 14:05*.
+Then it comes back with a fresh look:
+`{"a":"later","in":600,"text":"see if the build passed"}`.
+
+**Schedules.** Ask for something at a time or on repeat, such as *"every morning at 9, check my calendar"* or
+*"check the inbox for a reply from Sam every hour"*. The agent saves it with
+`{"a":"schedule","text":…,"at":"09:00","every":"day"}`. Schedules live in `~/.opendive/schedule.json` and fire
+while OpenDive is open (the app, or `opendive -i`). You can see and remove them in Settings.
+
+By default, a check-in or schedule that comes due while you're using the mouse or keyboard **waits until you've been
+away for a minute**, so it never grabs the computer from under you. You can turn this off in Settings
+(*Don't start while I'm using the computer*). In background mode there's no need to wait.
+
+**Beta** (Settings → Beta):
+
+- **Background mode** (Linux). OpenDive works on its own invisible screen (Xvfb) with its own browser, so you keep
+  your mouse, keyboard and screen. The pill stays on your screen, and the Run page shows a live preview of the
+  background screen. Its browser profile is separate and persistent: use *Sign in to the background browser* once
+  for sites it should use while signed in. Esc Esc can't reach that screen, so use Stop. Needs `xvfb` and Chrome,
+  Chromium or Firefox. CLI: `--background`.
+- **Memory.** The agent learns lasting facts about you (your name, the apps and sites you use, preferences) with
+  `{"a":"remember","text":…}`, and reads them at the start of each session. They're kept only on your computer,
+  in `~/.opendive/memory.md`. You can view, edit or clear them in Settings. Anything that looks like a password, code,
+  key or card number is refused. CLI: `--memory`.
+
+## Updates
+
+The app checks GitHub for a new release once a day (Settings → Updates; you can turn that off) and shows
+*Update available* in the sidebar. For the downloaded app, **Install** fetches the build for your computer and
+checks it against the release's `SHA256SUMS.txt`. It then swaps it in and restarts. If the swap fails, the old
+version stays. From a source checkout, it runs `git pull --ff-only`. To publish a release, bump
+`opendive/__init__.py`, then tag: `git tag v0.3.0 && git push --tags`. The release workflow builds and
+smoke-tests all three platforms, then publishes the binaries and checksums.
 
 ## Platforms
 

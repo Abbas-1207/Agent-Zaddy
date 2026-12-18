@@ -15,6 +15,10 @@ import sys
 def main():
     multiprocessing.freeze_support()
     args = sys.argv[1:]
+    if len(args) == 3 and args[0] == "--finish-update":     # see opendive/update.py
+        from opendive.update import finish
+        finish(args[1], args[2])
+        return
     if len(args) >= 2 and args[0] == "-m" and args[1].startswith("opendive."):
         sys.argv = [sys.argv[0], *args[2:]]
         runpy.run_module(args[1], run_name="__main__", alter_sys=True)

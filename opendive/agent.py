@@ -43,7 +43,12 @@ Reply ONLY with JSON objects, one per line. No prose, no code fences. Actions:
 {{"a":"ask","text":"question","options":["choice 1","choice 2"]}}   ask the user and wait for the answer
 {{"a":"done","text":"summary"}}                 the request is finished (put the answer here if they asked a question;
                                                 short Markdown is fine: **bold**, lists, `code`, [links](url))
-{heard}
+{{"a":"later","in":600,"text":"what to check"}}  pause this task and come back to it in `in` seconds (fresh look),
+                                                e.g. waiting for a download, a build, a reply. Frees the screen meanwhile.
+{{"a":"schedule","text":"request","at":"09:00","every":"day"}}   run a request later: "at" HH:MM or "in" seconds,
+                                                optional "every" (seconds, or hour/day/week). Use when the user asks
+                                                for something at a time or repeatedly ("every hour check…").
+{extra_actions}{heard}
 Rules:
 - {coord_rule}
   Aim at the centre of the element.
@@ -62,9 +67,11 @@ Rules:
   don't try to solve it: use "ask" so the user can do it, then continue. A test page served from localhost or a
   local file is fine to solve.
 - If the goal is already met on screen, reply {{"a":"done",...}} immediately.
+- For anything that takes more than ~15 s to finish (downloads, installs, builds, waiting for a reply), use "later"
+  instead of long waits. After "schedule", finish with "done" saying when it will run.
 - When you need a decision or information only the user has (which of several matches, a missing detail,
   an ambiguous request), use "ask" instead of guessing, with 2-4 short options when the choices are clear.
-  The user can also answer in their own words. Never ask about something you can find out on screen."""
+  The user can also answer in their own words. Never ask about something you can find out on screen.{extra_rules}"""
 
 CHUNK_DIVE = ("Speed matters: put EVERY action you can already perform into ONE reply. If several targets are visible in "
               "the newest frame, act on all of them now; click a field, type, press keys in the same reply. End with "
@@ -92,6 +99,8 @@ class Settings:
     confirm_seconds: float = 3.0
     desktop: str = ""             # empty → detected (platform.desktop_description)
     coords: str = "norm1000"      # norm1000 (most VLMs are trained on this) | pixel
+    memory: bool = False          # beta: learn and recall facts about the user (memory.py)
+    background: bool = False      # beta: working on a private background screen (background.py)
 
 
 @dataclass
@@ -200,6 +209,14 @@ class Agent:
         from .transcript import NullTranscript
         self.tx = transcript or NullTranscript()
         self.idle_state = idle_state
+        self.background = None                # a background.Screen when working in the background
+        self.resume_at: float | None = None   # "later": wall-clock time to look again
+        self.resume_note = ""
+        self.schedules = True                 # fire saved schedules while the session is open
+        self.defer_when_busy = True           # timed runs wait until the user stops using the computer
+        self.idle_needed = 60.0               # …for this many seconds
+        self._deferred_shown = False
+        self._next_sched_check = 0.0
         self._chunk_break = False
         self.answer_timeout = 900.0           # how long a question waits for the user
         self.goal: list[str] = []
@@ -221,12 +238,39 @@ class Agent:
                                     mod=plat.mod_key() if not settings.desktop else "ctrl",
                                     coord_rule=coord_rule,
                                     chunking=CHUNK_DIVE if settings.mode == "dive" else CHUNK_CLASSIC,
-                                    heard=HEARD if audio_native else "")
+                                    heard=HEARD if audio_native else "",
+                                    extra_actions=self._extra_actions(), extra_rules=self._extra_rules())
         # Start the model connection now (the Claude Code CLI takes ~1 s to boot; an HTTPS
         # provider needs a TLS handshake), so the first look doesn't pay for it.
         warm = getattr(client, "warm", None)
         if warm:
             warm(self.system)
+
+    def _user_busy(self) -> bool:
+        """Is the user using this computer? (Timed runs wait for them; background mode needn't.)"""
+        if not self.defer_when_busy or self.background is not None:
+            return False
+        return time.monotonic() - getattr(self.x, "user_activity_t", 0.0) < self.idle_needed
+
+    def _extra_actions(self) -> str:
+        out = ""
+        if self.cfg.memory:
+            out += '{"a":"remember","text":"..."}               save a lasting fact about the user for later sessions\n'
+        if self.cfg.background:
+            out += '{"a":"open","url":"https://..."}            open a web page in the browser on this screen\n'
+        return out
+
+    def _extra_rules(self) -> str:
+        out = ""
+        if self.cfg.background:
+            out += ("\n- You are working on a private background screen the user can't see directly (they keep using "
+                    "their own). It has no taskbar or app menu: to open a website use {\"a\":\"open\",\"url\":...}, then "
+                    "work in that browser window. If a site needs the user to sign in, use \"ask\" and tell them to "
+                    "use 'Sign in to the background browser' in OpenDive's settings.")
+        if self.cfg.memory:
+            from . import memory
+            out += "\n" + memory.prompt_block()
+        return out
 
     # -- input ------------------------------------------------------------
     def _drain_inbox(self) -> list:
@@ -319,6 +363,37 @@ class Agent:
             self.log(f"💬 {a.get('text', '')}")
             self.tx.agent(a.get("text", ""))
             return None
+        if kind == "remember":
+            if not self.cfg.memory:
+                return None
+            from . import memory
+            ok, why = memory.add(a.get("text", ""))
+            if ok:
+                self.log(f"🧠 remembered: {a.get('text', '')}")
+                self.tx.event(f"remembered: {a.get('text', '')}")
+            elif why != "already known":
+                self.log(f"🧠 not remembered ({why})")
+            return None
+        if kind == "schedule":
+            from . import schedule
+            try:
+                item = schedule.add(a.get("text", ""), at=a.get("at"), in_s=a.get("in"), every=a.get("every"))
+            except (ValueError, TypeError) as e:
+                return f"ERROR in schedule: {e} (use \"at\":\"HH:MM\" or \"in\":seconds)"
+            self.log(f"⏰ scheduled: {schedule.describe(item)}")
+            self.tx.event(f"scheduled: {schedule.describe(item)}")
+            return f"scheduled ({schedule.describe(item)})"
+        if kind == "open":
+            url = str(a.get("url", "")).strip()
+            if not self.background or not url:
+                return "ERROR in open: only available on the background screen; use the browser instead"
+            if not url.startswith(("http://", "https://")):
+                url = "https://" + url
+            self.ov.state("waiting", f"Opening {url[:60]}")
+            self.background.open_url(url)
+            self._last_action_end = time.monotonic()
+            self._expect_change = 3.0
+            return f"open({url})"
         if kind == "heard":
             self.log(f"👂 heard: {a.get('text', '')}")
             if a.get("text"):
@@ -445,6 +520,51 @@ class Agent:
                     self.tx.user(item[1], source)
                 pending_inputs.append(item)
                 st.done = False
+            now_wall = time.time()
+            busy = self._user_busy()
+            if self.schedules and now_wall >= self._next_sched_check and busy:
+                from . import schedule
+                if not self._deferred_shown and any(i["next"] <= now_wall for i in schedule.load()):
+                    self._deferred_shown = True
+                    self.log("⏳ a scheduled request is due: waiting until you're away from the computer")
+                    self.ov.state("waiting", "Scheduled task due · waiting until you're away")
+            if self.schedules and now_wall >= self._next_sched_check and not busy:
+                self._next_sched_check = now_wall + 5
+                from . import schedule
+                due_items = schedule.due(now_wall)
+                if due_items:
+                    self._deferred_shown = False
+                for item in due_items:
+                    text = f"(scheduled) {item['text']}"
+                    self.log(f"⏰ {text}")
+                    self.tx.user(text, "schedule")
+                    self.goal.append(item["text"])
+                    pending_inputs.append(("text", f"Scheduled request, due now: {item['text']}", time.monotonic()))
+                    st.done = False
+            if self.resume_at is not None:
+                if self.x.stopped.is_set():          # Stop cancels a pending check-in
+                    self.resume_at = None
+                    self._on_stop(st)
+                    if not interactive:
+                        break
+                    continue
+                if pending_inputs:                    # the user said something: they come first
+                    self.resume_at = None
+                elif now_wall >= self.resume_at and busy:
+                    if not self._deferred_shown:
+                        self._deferred_shown = True
+                        self.log("⏳ check-in due: waiting until you're away from the computer")
+                        self.ov.state("waiting", f"Check-in due · waiting until you're away")
+                    time.sleep(0.2)
+                    continue
+                elif now_wall >= self.resume_at:
+                    self._deferred_shown = False
+                    pending_inputs.append(("text", f"Time to check again: {self.resume_note}", time.monotonic()))
+                    self.resume_at = None
+                    steps = 0                         # a fresh budget for the check
+                else:
+                    time.sleep(0.2)
+                    continue
             if st.done or not (self.goal or pending_inputs):
                 if not interactive and not keep_alive():
                     break
@@ -504,6 +624,15 @@ class Agent:
                     if kind == "ask":
                         ended = "ask"; question = a
                         break
+                    if kind == "later":
+                        ended = "later"
+                        try:
+                            secs = max(5.0, min(float(a.get("in", 60)), 7 * 86400.0))
+                        except (TypeError, ValueError):
+                            secs = 60.0
+                        self.resume_at = time.time() + secs
+                        self.resume_note = str(a.get("text", "")).strip() or "the task"
+                        break
                     r = self._execute(a)
                     now = time.monotonic(); st.act_s += now - t_mark; t_mark = now
                     if r is not None:
@@ -512,7 +641,7 @@ class Agent:
                             st.actions += 1
                             self.tx.action(r)
                             self.log(f"  ▸ {json.dumps(a, ensure_ascii=False)[:140]}")
-                    if self.cfg.mode == "classic" and kind not in ("say", "heard"):
+                    if self.cfg.mode == "classic" and kind not in ("say", "heard", "remember"):
                         break
                     if self._chunk_break:      # an expected change didn't happen: look again
                         self._chunk_break = False
@@ -551,6 +680,13 @@ class Agent:
                     return st
                 pending_inputs.append(("text", f"Answer to your question \"{q}\": {answer[1]}", answer[2]))
                 self.tx.user(answer[1], answer[3] if len(answer) > 3 else "typed")
+                continue
+            if ended == "later":
+                from . import schedule
+                when = schedule.clock(self.resume_at)
+                self.log(f"⏳ checking again at {when}: {self.resume_note}")
+                self.tx.agent(f"will check again at {when}: {self.resume_note}")
+                self.ov.state("waiting", f"Back at {when} · {self.resume_note}")
                 continue
             if ended == "done":
                 st.done = True

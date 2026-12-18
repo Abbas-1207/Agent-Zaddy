@@ -47,6 +47,14 @@ def main(argv=None):
                    help="models OpenRouter routes to if the main one is rate-limited")
     p.add_argument("--reasoning", default="none", help="none | low | medium | high (provider support varies)")
     p.add_argument("--display", default=None, help="Linux only: X display to control, e.g. :2 for a Xephyr sandbox")
+    p.add_argument("--background", dest="background", action="store_true", default=None,
+                   help="beta, Linux: work on a private background screen (Xvfb) so you keep yours")
+    p.add_argument("--no-background", dest="background", action="store_false")
+    p.add_argument("--memory", dest="memory", action="store_true", default=None,
+                   help="beta: remember facts about you between sessions (~/.opendive/memory.md)")
+    p.add_argument("--no-memory", dest="memory", action="store_false")
+    p.add_argument("--no-schedules", dest="schedules", action="store_false", default=True,
+                   help="don't run saved schedules in this session")
     p.add_argument("--max-steps", type=int, default=40)
     p.add_argument("--confirm-seconds", type=float, default=3.0)
     p.add_argument("--overlay", dest="overlay", action="store_true", default=None,
@@ -62,6 +70,22 @@ def main(argv=None):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
 
+    beta = config.load().get("beta") or {}
+    if args.background is None:
+        args.background = bool(beta.get("background"))
+    if args.memory is None:
+        args.memory = bool(beta.get("memory"))
+    bg = None
+    user_display = os.environ.get("DISPLAY")
+    if args.background and not args.display:
+        from . import background
+        try:
+            bg = background.Screen()
+        except RuntimeError as e:
+            sys.exit(str(e))
+        args.display = bg.display
+        print(f"[background mode: working on a private screen {bg.display}; your screen stays yours. "
+              f"Esc Esc can't reach it: use Stop]")
     if args.display:
         os.environ["DISPLAY"] = args.display
     from . import platform as plat
@@ -119,18 +143,30 @@ def main(argv=None):
     ex = Executor(stream.to_screen, cursor_speed=sp["cursor"])
     ex.start_listeners()
     inbox: queue.Queue = queue.Queue()
-    ov = Overlay(args.overlay, display=args.display, on_stop=lambda: ex.stopped.set(),
+    # In background mode the pill lives on the user's screen; click rings would land in the wrong place.
+    ov = Overlay(args.overlay, display=user_display if bg else args.display, on_stop=lambda: ex.stopped.set(),
                  on_answer=lambda text: inbox.put(("text", text, time.monotonic(), "pill")))
-    ov.attach(stream)
+    if bg:
+        ov.marks = False
+        bg.open_url("about:blank")            # start the browser now, while the user types
+        bg.start_preview(stream)
+    else:
+        ov.attach(stream)
     ov.state("listening" if args.voice else "ready")
     settings = Settings(mode=args.mode, frames=sp["frames"], jpeg_quality=sp["jpeg"],
                         settle_quiet=sp["quiet"], max_steps=args.max_steps,
-                        confirm_seconds=args.confirm_seconds, coords=native_coords(model))
+                        confirm_seconds=args.confirm_seconds, coords=native_coords(model),
+                        memory=args.memory, background=bool(bg),
+                        desktop=(f"a private background screen ({bg.size[0]}x{bg.size[1]}, no taskbar) with a web "
+                                 f"browser" if bg else ""))
     from .transcript import Transcript
     transcript = Transcript(args.transcript, model=model, enabled=not args.no_transcript)
     agent = Agent(client, stream, ex, ov, settings, inbox, reviewer=reviewer, asr=asr,
                   audio_native=audio_native and args.voice and transcriber is None, trace_dir=args.trace,
                   transcript=transcript, idle_state="listening" if args.voice else "ready")
+    agent.background = bg
+    agent.schedules = args.schedules and (args.interactive or args.voice or not args.task)
+    agent.defer_when_busy = bool(beta.get("wait_for_idle", True))
 
     mic = voice = None
     if args.voice:
@@ -192,6 +228,13 @@ def main(argv=None):
         if ov.enabled:
             time.sleep(3.0)                   # let the final message on the pill be read
         stream.stop(); ex.stop_listeners(); ov.close()
+        if bg:
+            # Input listeners and the X connection die with the private screen: their shutdown
+            # complaints aren't the user's business.
+            time.sleep(0.3)
+            sys.stderr.flush()
+            sys.stderr = open(os.devnull, "w")
+            bg.close()
         if mic:
             mic.stop()
         if voice:

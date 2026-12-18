@@ -23,6 +23,7 @@ DEFAULTS: dict = {
     "transcripts": True,
     "overlay": True,
     "servers": {},               # provider -> base URL override (local servers)
+    "beta": {"background": False, "memory": False, "wait_for_idle": True},
     "app": {                     # the desktop app's window, restored when it reopens
         "geometry": None,
         "page": 0,

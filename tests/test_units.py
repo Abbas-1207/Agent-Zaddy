@@ -41,3 +41,72 @@ def test_frames_since_single_frame():
     assert [f.t for f in s.frames_since(0, 1)] == [3.0]
     assert [f.t for f in s.frames_since(0, 2)] == [1.0, 3.0]
     assert [f.t for f in s.frames_since(5, 3)] == [3.0]
+
+
+def test_memory_keeps_facts_and_refuses_secrets(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENDIVE_HOME", str(tmp_path))
+    from opendive import memory
+    assert memory.add("Prefers Firefox over Chrome")[0]
+    assert memory.add("prefers firefox over chrome.") == (False, "already known")
+    for secret in ("Their GitHub password is hunter2", "card 4111 1111 1111 1111", "API key sk-abcdefgh12345678",
+                   "The 2FA code is 123456"):
+        assert not memory.add(secret)[0], secret
+    assert memory.load() == ["Prefers Firefox over Chrome"]
+    assert "Prefers Firefox" in memory.prompt_block()
+    memory.clear()
+    assert memory.load() == []
+
+
+def test_schedule_due_once_and_repeating(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENDIVE_HOME", str(tmp_path))
+    from opendive import schedule
+    t0 = 1_800_000_000.0
+    monkeypatch.setattr(schedule.time, "time", lambda: t0)
+    once = schedule.add("check the build", in_s=60)
+    rep = schedule.add("check the inbox", in_s=30, every="hour")
+    assert schedule.due(t0 + 10) == []
+    fired = schedule.due(t0 + 61)
+    assert {i["text"] for i in fired} == {"check the build", "check the inbox"}
+    left = schedule.load()
+    assert [i["id"] for i in left] == [rep["id"]] and left[0]["next"] == t0 + 30 + 3600
+    assert schedule.due(t0 + 3 * 3600)[0]["id"] == rep["id"]          # missed runs collapse into one
+    assert schedule.load()[0]["next"] > t0 + 3 * 3600
+    assert schedule.first_time("09:00", None, t0) > t0
+    assert schedule.add("x", every=5)["every"] == schedule.MIN_EVERY   # never more than once a minute
+
+
+def test_timed_runs_wait_while_user_is_active():
+    import time
+    from types import SimpleNamespace
+    from opendive.agent import Agent
+    a = SimpleNamespace(defer_when_busy=True, background=None, idle_needed=60.0,
+                        x=SimpleNamespace(user_activity_t=time.monotonic() - 5))
+    assert Agent._user_busy(a)                        # typed 5 s ago: wait
+    a.x.user_activity_t = time.monotonic() - 120
+    assert not Agent._user_busy(a)                    # away for 2 min: go
+    a.x.user_activity_t = time.monotonic()
+    a.background = object()
+    assert not Agent._user_busy(a)                    # background mode doesn't touch their screen
+    a.background, a.defer_when_busy = None, False
+    assert not Agent._user_busy(a)                    # option off
+
+
+def test_updater_versions_and_safe_unpack(tmp_path):
+    import io
+    import tarfile
+    import pytest
+    from opendive import update
+    assert update._ver("v0.10.0") > update._ver("0.9.3") and update._ver("0.2.0") == update._ver("v0.2.0")
+    evil = tmp_path / "evil.tar.gz"
+    with tarfile.open(evil, "w:gz") as t:
+        data = b"x"
+        info = tarfile.TarInfo("../../escape.txt"); info.size = 1
+        t.addfile(info, io.BytesIO(data))
+    with pytest.raises(RuntimeError, match="unsafe"):
+        update._safe_extract(evil, tmp_path / "out")
+    good = tmp_path / "good.tar.gz"
+    with tarfile.open(good, "w:gz") as t:
+        info = tarfile.TarInfo("OpenDive-9-linux-x64/OpenDive"); info.size = 1
+        t.addfile(info, io.BytesIO(b"x"))
+    update._safe_extract(good, tmp_path / "ok")
+    assert (tmp_path / "ok" / "OpenDive-9-linux-x64" / "OpenDive").exists()
