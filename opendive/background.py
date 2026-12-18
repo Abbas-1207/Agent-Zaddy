@@ -26,6 +26,16 @@ BROWSERS = ("google-chrome", "google-chrome-stable", "chromium", "chromium-brows
             "microsoft-edge", "firefox")
 
 
+def _die_with_parent():
+    """Linux: the X server and browser get SIGTERM if OpenDive dies, even if it's killed outright."""
+    try:
+        import ctypes
+        import signal
+        ctypes.CDLL("libc.so.6", use_errno=True).prctl(1, signal.SIGTERM)   # PR_SET_PDEATHSIG
+    except Exception:
+        pass
+
+
 def browser() -> str | None:
     for b in BROWSERS:
         if shutil.which(b):
@@ -96,7 +106,8 @@ class Screen:
                  if not Path(f"/tmp/.X11-unix/X{n}").exists() and not Path(f"/tmp/.X{n}-lock").exists())
         self.display = f":{n}"
         self.x = subprocess.Popen(["Xvfb", self.display, "-screen", "0", f"{size[0]}x{size[1]}x24",
-                                   "-nolisten", "tcp"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                   "-nolisten", "tcp"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                  preexec_fn=_die_with_parent)
         sock = Path(f"/tmp/.X11-unix/X{n}")
         end = time.monotonic() + 5
         while not sock.exists():
@@ -104,6 +115,8 @@ class Screen:
                 raise RuntimeError("background mode: Xvfb did not start")
             time.sleep(0.05)
         self.browser_name = browser()
+        import atexit
+        atexit.register(self.close)
         self.browser: subprocess.Popen | None = None
         self._stop = threading.Event()
 
@@ -113,7 +126,7 @@ class Screen:
         env.pop("WAYLAND_DISPLAY", None)
         # With the browser already running on this profile, the same command opens a tab in it.
         p = subprocess.Popen(_browser_cmd(self.browser_name, url, self.size), env=env,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, preexec_fn=_die_with_parent)
         if self.browser is None or self.browser.poll() is not None:
             self.browser = p
 

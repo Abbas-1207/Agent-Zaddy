@@ -65,9 +65,17 @@ $ opendive --model claude-code:haiku "there's an update prompt on screen, instal
 
 ## Download
 
-Get the app for Windows, macOS (Apple silicon) or Linux from
-[**Releases**](https://github.com/ReallyFloppyPenguin/OpenDive/releases/latest). Unpack it and open **OpenDive**.
-No Python is needed. The builds aren't signed yet, so the release notes explain the first-run prompts.
+Get the app from [**Releases**](https://github.com/ReallyFloppyPenguin/OpenDive/releases/latest). No Python is needed.
+
+| Your computer | Download |
+|---|---|
+| Windows 10 / 11 | `OpenDive-…-windows-x64-setup.exe`: installs for you only (no admin), adds it to the Start menu |
+| macOS (Apple silicon) | `OpenDive-…-macos-arm64.dmg`: drag OpenDive to Applications |
+| Linux: Debian, Ubuntu, Mint | `opendive_…_amd64.deb`: `sudo apt install ./opendive_…_amd64.deb`, then *OpenDive* in your menu |
+| Linux: any distro | `OpenDive-…-linux-x64.AppImage`: `chmod +x` it and run it |
+
+The `.zip` / `.tar.gz` files are the same app unpacked, for running without installing (the in-app updater uses them).
+ The builds aren't signed yet, so the release notes explain the first-run prompts.
 The first run walks you through it and offers a sample task: *"Star the opendive repo on github"*.
 
 ## Quick start (from source)
@@ -384,26 +392,56 @@ By default, a check-in or schedule that comes due while you're using the mouse o
 away for a minute**, so it never grabs the computer from under you. You can turn this off in Settings
 (*Don't start while I'm using the computer*). In background mode there's no need to wait.
 
+**Progress and Resume.** For long multi-step work the pill shows a progress bar
+(`{"a":"progress","value":0.4,"text":"2 of 5 files"}`), and a check-in counts down to its next look. After you press
+Stop, the stop button turns into **▶ Resume** for a minute: it carries on where it left off.
+
 **Beta** (Settings → Beta):
 
 - **Background mode** (Linux). OpenDive works on its own invisible screen (Xvfb) with its own browser, so you keep
-  your mouse, keyboard and screen. The pill stays on your screen, and the Run page shows a live preview of the
+  your mouse, keyboard and screen. The Run page shows a live preview of the
   background screen. Its browser profile is separate and persistent: use *Sign in to the background browser* once
-  for sites it should use while signed in. Esc Esc can't reach that screen, so use Stop. Needs `xvfb` and Chrome,
+  for sites it should use while signed in. The pill is hidden in background mode unless you turn on *Show the pill
+in background mode*. Esc Esc can't reach that screen, so use Stop. Needs `xvfb` and Chrome,
   Chromium or Firefox. CLI: `--background`.
 - **Memory.** The agent learns lasting facts about you (your name, the apps and sites you use, preferences) with
   `{"a":"remember","text":…}`, and reads them at the start of each session. They're kept only on your computer,
   in `~/.opendive/memory.md`. You can view, edit or clear them in Settings. Anything that looks like a password, code,
   key or card number is refused. CLI: `--memory`.
 
+## Plugins
+
+A plugin gives the agent a new action: look something up, call an API, drive an app through its own CLI. It's one
+Python file in `~/.opendive/plugins/` (Settings → Plugins → *Open folder*; *Add example* writes a dice roller):
+
+```python
+NAME = "Weather"
+DESCRIPTION = "Look up the weather for a city."
+
+from opendive.plugins import action
+
+@action("weather", example='{"a":"weather","city":"Paris"}', help="current weather for a city")
+def weather(args, ctx):
+    import urllib.request
+    with urllib.request.urlopen(f"https://wttr.in/{args.get('city', '')}?format=3", timeout=10) as r:
+        return r.read().decode()             # goes back to the model at its next look
+
+RULES = "Use weather instead of opening a weather website."      # optional, added to the prompt
+```
+
+`ctx.say(text)` and `ctx.progress(value, text)` update the pill. Plugins are **off until you switch each one on** in
+Settings, because a plugin runs with your permissions. Their names and descriptions are read without running them.
+Packages can offer plugins through the `opendive.plugins` entry-point group. CLI: `--no-plugins` skips them all.
+
 ## Updates
 
 The app checks GitHub for a new release once a day (Settings → Updates; you can turn that off) and shows
 *Update available* in the sidebar. For the downloaded app, **Install** fetches the build for your computer and
 checks it against the release's `SHA256SUMS.txt`. It then swaps it in and restarts. If the swap fails, the old
-version stays. From a source checkout, it runs `git pull --ff-only`. To publish a release, bump
+version stays. The AppImage and the `.deb` can't replace themselves, so for those *Install* opens the release
+page to download the new one. From a source checkout, it runs `git pull --ff-only`. To publish a release, bump
 `opendive/__init__.py`, then tag: `git tag v0.3.0 && git push --tags`. The release workflow builds and
-smoke-tests all three platforms, then publishes the binaries and checksums.
+smoke-tests all three platforms (including installing each installer), then publishes them with checksums.
 
 ## Platforms
 
@@ -485,7 +523,8 @@ opendive/agent.py     dive / classic loop, prompt, history, interruption, settle
 opendive/actions.py   mouse, XTest keyboard (Linux), user override, Esc Esc
 opendive/platform.py  per-OS keyboard backend, desktop description, shortcuts, permission checks
 opendive/guard.py     blocklist, consequential-action rules, LLM reviewer, countdown
-opendive/overlay_qt.py the pill (PySide6): state glyphs, questions, Markdown summaries, Stop, click rings
+opendive/overlay_qt.py the pill (PySide6): light/dark, state glyphs, questions, scrolling Markdown summaries,
+                      progress bar, Stop / Resume, click rings
 opendive/app.py       the desktop app: Run, History, Settings
 opendive/config.py    saved settings (~/.opendive/config.json), shared by the app, CLI and pill
 opendive/ui_style.py  monochrome palette + bundled Inter font (assets/fonts, SIL OFL)
@@ -494,10 +533,15 @@ opendive/audio.py     microphone (sounddevice / arecord / WAV file) + VAD segmen
 opendive/transcribe.py local faster-whisper / remote ASR, caption + final pipeline
 opendive/transcript.py the Markdown session transcript
 opendive/cli.py       the `opendive` command
+opendive/plugins.py   plugin discovery (without running them), loading, the action registry
+opendive/memory.py    Beta memory (~/.opendive/memory.md)
+opendive/schedule.py  check-ins and schedules (~/.opendive/schedule.json), "are you using the computer"
+opendive/background.py Beta background screen (Xvfb + its own browser profile)
+opendive/update.py    release check, verified download, swap-and-restart
 bench/run.py          desktop / browser / real-site benchmark, dive vs classic
 bench/report.py       result JSON → markdown tables
 bench/web/            the local browser task pages
-packaging/            PyInstaller entry point and build script for the release binaries
+packaging/            PyInstaller entry point, build script, and the installers (.exe, .dmg, .deb, .AppImage)
 tests/                unit tests, per-OS smoke test, sandbox end-to-end test
 .github/workflows/    CI on Linux, Windows and macOS
 ```

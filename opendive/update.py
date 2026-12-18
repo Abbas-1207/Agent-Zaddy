@@ -45,6 +45,16 @@ def install_dir() -> Path:
     return exe.parent
 
 
+def managed_install() -> str:
+    """Why this copy can't replace itself ("" if it can): AppImages and system packages update by download."""
+    if os.environ.get("APPIMAGE"):
+        return "appimage"
+    d = install_dir()
+    if not os.access(d.parent, os.W_OK) or not os.access(d, os.W_OK):
+        return "package"                   # e.g. the .deb in /opt, or Program Files
+    return ""
+
+
 def source_dir() -> Path | None:
     root = Path(__file__).resolve().parent.parent
     return root if (root / ".git").exists() else None

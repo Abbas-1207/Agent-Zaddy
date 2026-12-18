@@ -42,10 +42,39 @@ W, H, R, M = 336, 40, 20, 16      # pill width / height / radius, shadow margin
 WI = 82                           # idle pill: just the state glyph and Stop, no text
 WX, PAD = 448, 18                 # card width, card padding
 CARD_R = 18
+# The pill's colours: dark by default; light when the app's theme is light (Settings → Appearance).
+FG, BG = (255, 255, 255), (12, 12, 13)
 SURFACE = QColor(12, 12, 13, 240)
 HAIR = QColor(255, 255, 255, 26)
 TEXT = QColor(255, 255, 255, 235)
 TEXT_2 = QColor(255, 255, 255, 140)
+
+
+def fg(alpha: int = 255) -> QColor:
+    return QColor(*FG, int(alpha))
+
+
+def bg(alpha: int = 255) -> QColor:
+    return QColor(*BG, int(alpha))
+
+
+def set_theme(choice: str | None):
+    """light | dark | system. Call before creating the Hud."""
+    global FG, BG, SURFACE, HAIR, TEXT, TEXT_2
+    light = choice == "light"
+    if choice in (None, "", "system"):
+        try:
+            light = QGuiApplication.styleHints().colorScheme() == Qt.ColorScheme.Light
+        except AttributeError:
+            light = False
+    if light:
+        FG, BG = (10, 10, 10), (250, 250, 250)
+        SURFACE, HAIR = QColor(250, 250, 250, 245), QColor(0, 0, 0, 28)
+        TEXT, TEXT_2 = QColor(10, 10, 10, 235), QColor(10, 10, 10, 175)
+    else:
+        FG, BG = (255, 255, 255), (12, 12, 13)
+        SURFACE, HAIR = QColor(12, 12, 13, 240), QColor(255, 255, 255, 26)
+        TEXT, TEXT_2 = QColor(255, 255, 255, 235), QColor(255, 255, 255, 140)
 
 
 def _has_compositor() -> bool:
@@ -106,12 +135,12 @@ class Hud(QWidget):
         self.f_body = font(10.25, 400)
         self.f_chip = font(9.5, 500)
         pal = QApplication.palette()           # Markdown links take their colour from here
-        pal.setColor(QPalette.Link, QColor("#FFFFFF"))
+        pal.setColor(QPalette.Link, fg())
         QApplication.setPalette(pal)
         self.doc = QTextDocument(self)
         self.doc.setDefaultFont(self.f_body)
         self.doc.setDocumentMargin(0)
-        self.doc.setDefaultStyleSheet("a { color: #FFFFFF; text-decoration: underline; }")
+        self.doc.setDefaultStyleSheet(f"a {{ color: {fg().name()}; text-decoration: underline; }}")
 
         self.state, self.text = "ready", ""
         self.level, self.level_t = 0.0, 0.0
@@ -121,6 +150,8 @@ class Hud(QWidget):
         self.t0 = time.monotonic()
         self.expanded, self.body, self.options = False, "", []
         self.scroll_y = 0.0                  # how far a long card body is scrolled (wheel)
+        self.progress = None                 # None, 0..1, or -1 for "busy" (indeterminate)
+        self.resumable = False               # a stopped task that Resume can continue
         self.opt_rects: list[QRectF] = []
         self.body_rect = QRectF()
         self.drag_off, self.drag_moved = None, False
@@ -132,9 +163,11 @@ class Hud(QWidget):
         self.edit.setFont(self.f_body)
         self.edit.setAccessibleName("Your answer")
         self.edit.setStyleSheet(
-            "QLineEdit { background: rgba(255,255,255,14); color: #FFFFFF; border: 1px solid rgba(255,255,255,40);"
-            " border-radius: 10px; padding: 5px 12px; selection-background-color: #FFFFFF; selection-color: #000000; }"
-            "QLineEdit:focus { border: 1px solid #FFFFFF; }")
+            f"QLineEdit {{ background: rgba({FG[0]},{FG[1]},{FG[2]},14); color: {fg().name()};"
+            f" border: 1px solid rgba({FG[0]},{FG[1]},{FG[2]},60);"
+            f" border-radius: 10px; padding: 5px 12px; selection-background-color: {fg().name()};"
+            f" selection-color: {bg().name()}; }}"
+            f"QLineEdit:focus {{ border: 1px solid {fg().name()}; }}")
         self.edit.returnPressed.connect(lambda: self._answer(self.edit.text()))
         self.edit.installEventFilter(self)
         self.edit.hide()
@@ -150,7 +183,9 @@ class Hud(QWidget):
 
     def _tick(self):
         # "Stopped" is feedback, not a lasting state: fall back to the idle pill.
-        if self.state == "stopped" and not self.expanded and time.monotonic() - self.state_t > 2.5:
+        if self.state == "stopped" and not self.expanded and \
+                time.monotonic() - self.state_t > (60.0 if self.resumable else 2.5):
+            self.resumable = False
             self.set_state("ready", "")
             self._relayout()
         self.update()
@@ -314,7 +349,7 @@ class Hud(QWidget):
                     cur.setPosition(frag.position() + frag.length(), QTextCursor.KeepAnchor)
                     fmt = frag.charFormat()
                     fmt.setFontUnderline(True)
-                    fmt.setForeground(QColor("#FFFFFF"))
+                    fmt.setForeground(fg())
                     cur.setCharFormat(fmt)
                 it += 1
             block = block.next()
@@ -370,6 +405,9 @@ class Hud(QWidget):
         if op == "state":
             st = cmd.get("state", "ready")
             raw = str(cmd.get("text") or "")
+            self.resumable = st == "stopped" and bool(cmd.get("resumable"))
+            if st in ("ready", "listening", "done", "stopped", "ask"):
+                self.progress = None
             self.set_state(st, _plain(raw) if cmd.get("text") is not None else None)
             room = self.btn.left() - (M + 40) - 10
             if st == "done" and raw and ("\n" in raw.strip() or _plain(raw) != raw.strip()
@@ -377,6 +415,12 @@ class Hud(QWidget):
                 self._expand(raw.strip())    # the final summary: all of it, formatted
             else:
                 self._collapse()
+        elif op == "progress":              # {"op":"progress","value":0.4} · -1 = busy · null = hide
+            v = cmd.get("value")
+            self.progress = None if v is None else (-1.0 if float(v) < 0 else max(0.0, min(1.0, float(v))))
+            if cmd.get("text"):
+                self.set_state(self.state if self.state not in ("ready", "listening") else "acting",
+                               _plain(cmd["text"]))
         elif op == "ask":
             self.set_state("ask", _plain(cmd.get("text", "")))
             self._expand(str(cmd.get("text", "")).strip(), [str(o) for o in cmd.get("options", [])][:6])
@@ -448,7 +492,9 @@ class Hud(QWidget):
         hit = self._hit(e.position())
         if hit != self.hover and hit == "btn":
             closing = self.expanded and self.state in ("done", "stopped")
-            QToolTip.showText(e.globalPosition().toPoint(), "Close" if closing else "Stop  (Esc Esc)", self)
+            tip = ("Resume the task" if self.state == "stopped" and self.resumable and not self.expanded
+                   else "Close" if closing else "Stop  (Esc Esc)")
+            QToolTip.showText(e.globalPosition().toPoint(), tip, self)
         self.hover = hit
         self.setCursor(Qt.PointingHandCursor if hit else Qt.OpenHandCursor)
 
@@ -460,6 +506,11 @@ class Hud(QWidget):
             return
         hit = self._hit(e.position())
         if hit == "btn":
+            if self.state == "stopped" and self.resumable and not self.expanded:
+                _out("resume")               # carry on with the task that was stopped
+                self.resumable = False
+                self.set_state("thinking", "Resuming…")
+                return
             if self.expanded and self.state in ("done", "stopped"):
                 self.set_state("ready", "")
                 self._collapse()             # close a finished message: back to the idle pill
@@ -497,10 +548,10 @@ class Hud(QWidget):
     # ---------------------------------------------------------------- painting
     def _glyph(self, p: QPainter, c: QPointF, st: str, t: float):
         """One monochrome glyph per state, so state never depends on colour alone."""
-        white = QColor(255, 255, 255)
+        white = fg()
         p.setBrush(Qt.NoBrush)
         if st == "ready":
-            p.setPen(QPen(QColor(255, 255, 255, 150), 1.6))
+            p.setPen(QPen(fg(150), 1.6))
             p.drawEllipse(c, 5, 5)
         elif st == "listening":
             live = self.level if time.monotonic() - self.level_t < 0.5 else 0.0
@@ -514,7 +565,7 @@ class Hud(QWidget):
                 h = 3 + 11 * max(lv, idle)
                 p.drawRoundedRect(QRectF(c.x() - 7.5 + i * 4.3, c.y() - h / 2, 2.4, h), 1.2, 1.2)
         elif st == "thinking":
-            p.setPen(QPen(QColor(255, 255, 255, 50), 1.8))
+            p.setPen(QPen(fg(50), 1.8))
             p.drawEllipse(c, 6, 6)
             p.setPen(QPen(white, 1.8, Qt.SolidLine, Qt.RoundCap))
             start = 90 if self.calm else -int((t * 360 * 1.1) % 360)
@@ -523,7 +574,7 @@ class Hud(QWidget):
             p.setPen(Qt.NoPen)
             if not self.calm:                 # a soft ripple, like the click rings
                 k = (t * 1.2) % 1.0
-                p.setBrush(QColor(255, 255, 255, int(90 * (1 - k))))
+                p.setBrush(fg(int(90 * (1 - k))))
                 p.drawEllipse(c, 3.5 + 6 * k, 3.5 + 6 * k)
             p.setBrush(white)
             p.drawEllipse(c, 3.5, 3.5)
@@ -531,7 +582,7 @@ class Hud(QWidget):
             p.setPen(Qt.NoPen)
             for i in range(3):
                 k = 0.6 if self.calm else 0.35 + 0.65 * max(0.0, math.sin(t * 5.0 - i * 0.9))
-                p.setBrush(QColor(255, 255, 255, int(255 * k)))
+                p.setBrush(fg(int(255 * k)))
                 p.drawEllipse(QPointF(c.x() - 5 + i * 5, c.y()), 1.7, 1.7)
         elif st == "paused":
             p.setPen(Qt.NoPen)
@@ -589,7 +640,7 @@ class Hud(QWidget):
         p.setPen(QPen(border, 1))
         p.setBrush(Qt.NoBrush)
         p.drawRoundedRect(pill.adjusted(0.5, 0.5, -0.5, -0.5), rad, rad)
-        p.setPen(QPen(QColor(255, 255, 255, 14), 1))          # a hairline highlight on top
+        p.setPen(QPen(fg(14), 1))          # a hairline highlight on top
         p.drawLine(QPointF(pill.left() + rad, pill.top() + 1.5), QPointF(pill.right() - rad, pill.top() + 1.5))
 
         cy = pill.top() + H / 2
@@ -616,7 +667,7 @@ class Hud(QWidget):
                 lp.translate(0, -self.scroll_y)
                 ctx = QAbstractTextDocumentLayout.PaintContext()
                 ctx.palette.setColor(QPalette.Text, TEXT)
-                ctx.palette.setColor(QPalette.Link, QColor("#FFFFFF"))
+                ctx.palette.setColor(QPalette.Link, fg())
                 ctx.clip = QRectF(0, self.scroll_y, br.width(), br.height())
                 self.doc.documentLayout().draw(lp, ctx)
                 lp.resetTransform()
@@ -635,17 +686,17 @@ class Hud(QWidget):
                     thumb_h = max(24.0, br.height() * br.height() / (br.height() + top))
                     ty = br.top() + (br.height() - thumb_h) * (self.scroll_y / top)
                     p.setPen(Qt.NoPen)
-                    p.setBrush(QColor(255, 255, 255, 30))
+                    p.setBrush(fg(30))
                     p.drawRoundedRect(QRectF(br.right() + 6, br.top(), 3, br.height()), 1.5, 1.5)
-                    p.setBrush(QColor(255, 255, 255, 150))
+                    p.setBrush(fg(150))
                     p.drawRoundedRect(QRectF(br.right() + 6, ty, 3, thumb_h), 1.5, 1.5)
                 p.setFont(self.f_chip)
                 for i, (o, rr) in enumerate(zip(self.options, self.opt_rects)):
                     hov = self.hover == ("opt", i)
-                    p.setPen(QPen(QColor(255, 255, 255, 255 if hov else 70), 1))
-                    p.setBrush(QColor(255, 255, 255) if hov else QColor(255, 255, 255, 10))
+                    p.setPen(QPen(fg(255 if hov else 70), 1))
+                    p.setBrush(fg() if hov else fg(10))
                     p.drawRoundedRect(rr.adjusted(0.5, 0.5, -0.5, -0.5), 15, 15)
-                    p.setPen(QColor(0, 0, 0) if hov else TEXT)      # inverts on hover
+                    p.setPen(bg() if hov else TEXT)      # inverts on hover
                     p.drawText(rr, Qt.AlignCenter,
                                QFontMetrics(self.f_chip).elidedText(o, Qt.ElideRight, int(rr.width() - 18)))
         else:
@@ -669,17 +720,40 @@ class Hud(QWidget):
                 p.setPen(TEXT if self.text else TEXT_2)
                 p.drawText(QRectF(tx, pill.top(), maxw, H), Qt.AlignVCenter | Qt.AlignLeft,
                            fm.elidedText(text, Qt.ElideRight, int(maxw)))
+            if self.progress is not None and st != "confirm" and self.pw >= W - 1:
+                x0, x1 = pill.left() + R, pill.left() + self.pw - R
+                y = pill.bottom() - 4
+                p.setPen(Qt.NoPen)
+                p.setBrush(fg(40))
+                p.drawRoundedRect(QRectF(x0, y, x1 - x0, 2), 1, 1)
+                p.setBrush(fg(220))
+                if self.progress >= 0:
+                    p.drawRoundedRect(QRectF(x0, y, (x1 - x0) * self.progress, 2), 1, 1)
+                else:                         # busy: a segment sliding along (still when motion is reduced)
+                    seg = (x1 - x0) * 0.28
+                    k = 0.36 if self.calm else (t * 0.7) % 1.0
+                    sx = x0 - seg + (x1 - x0 + seg) * k
+                    a_, b_ = max(x0, sx), min(x1, sx + seg)
+                    if b_ > a_:
+                        p.drawRoundedRect(QRectF(a_, y, b_ - a_, 2), 1, 1)
 
-        # top-right: Stop while working, × on a finished card
+        # top-right: Stop while working, × on a finished card, Resume after a stop
         b = self.btn
         hov = self.hover == "btn"
         closing = self.expanded and st in ("done", "stopped")
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(255, 255, 255) if hov else QColor(255, 255, 255, 18))
+        p.setBrush(fg() if hov else fg(18))
         p.drawEllipse(b)
-        ink = QColor(0, 0, 0) if hov else QColor(255, 255, 255, 230)
+        ink = bg() if hov else fg(230)
         c = b.center()
-        if closing:
+        if st == "stopped" and self.resumable and not self.expanded:     # play triangle: Resume
+            p.setBrush(ink)
+            tri = QPainterPath(QPointF(c.x() - 2.5, c.y() - 4.5))
+            tri.lineTo(c.x() + 4.5, c.y())
+            tri.lineTo(c.x() - 2.5, c.y() + 4.5)
+            tri.closeSubpath()
+            p.drawPath(tri)
+        elif closing:
             p.setPen(QPen(ink, 1.5, Qt.SolidLine, Qt.RoundCap))
             p.drawLine(QPointF(c.x() - 3.5, c.y() - 3.5), QPointF(c.x() + 3.5, c.y() + 3.5))
             p.drawLine(QPointF(c.x() + 3.5, c.y() - 3.5), QPointF(c.x() - 3.5, c.y() + 3.5))
@@ -799,6 +873,7 @@ def main():  # pragma: no cover - GUI
     _die_with_parent()
     app = QApplication(sys.argv[:1])
     app.setQuitOnLastWindowClosed(False)
+    set_theme(config.load().get("theme", "system"))
     hud = Hud(_has_compositor())
     hud.show()
     bus = Bus()

@@ -122,3 +122,29 @@ def test_theme_tokens_meet_contrast_in_light_and_dark():
                              ("GREY_700", "GREY_50", 4.5), ("DANGER_TEXT", "PAPER", 4.5),   # text
                              ("LINE", "PAPER", 3), ("LINE", "GREY_50", 3), ("PAPER", "LINE", 3)]:  # boundaries, knob
             assert cr(t[fg], t[bg]) >= need, f"{name}: {fg} on {bg} is {cr(t[fg], t[bg]):.2f}:1"
+
+
+def test_plugins_load_only_when_enabled_and_return_text(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENDIVE_HOME", str(tmp_path))
+    from opendive import plugins
+    (plugins.folder() / "greet.py").write_text(
+        'NAME = "Greeter"\nDESCRIPTION = "Says hi."\n'
+        'open(__file__ + ".ran", "w").close()\n'
+        'from opendive.plugins import action\n'
+        '@action("greet", example=\'{"a":"greet","who":"Sam"}\', help="greet someone")\n'
+        'def greet(args, ctx):\n    return "hi " + args.get("who", "")\n'
+        '@action("boom")\ndef boom(args, ctx):\n    raise ValueError("nope")\n'
+        '@action("click")\ndef bad(args, ctx):\n    return "x"\n')
+    found = plugins.discover()
+    assert [(p.name, p.description, p.enabled) for p in found] == [("Greeter", "Says hi.", False)]
+    assert plugins.load() == [] and not (plugins.folder() / "greet.py.ran").exists()   # off: never runs
+    plugins.set_enabled("greet", True)
+    reg = plugins.Registry(plugins.load())
+    assert set(reg.actions) == {"greet", "boom"} and reg.skipped      # "click" is built in
+    assert '{"a":"greet","who":"Sam"}' in reg.prompt_actions()
+    assert reg.run({"a": "greet", "who": "Sam"}, None) == "greet → hi Sam"
+    assert reg.run({"a": "boom"}, None).startswith("boom failed: ValueError")
+    plugins.write_example()
+    plugins.set_enabled("example_dice", True)
+    names = {p.name for p in plugins.load()}
+    assert names == {"Greeter", "Dice"}

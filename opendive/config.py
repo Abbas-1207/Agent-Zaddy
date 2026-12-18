@@ -22,10 +22,11 @@ DEFAULTS: dict = {
     "confirm_seconds": 3.0,
     "guard_model": None,         # None = the CLI's default reviewer; '' = off
     "transcripts": True,
-    "theme": "system",           # system | light | dark
+    "theme": "system",
+    "plugins": {},           # system | light | dark
     "overlay": True,
     "servers": {},               # provider -> base URL override (local servers)
-    "beta": {"background": False, "memory": False, "wait_for_idle": True},
+    "beta": {"background": False, "background_pill": False, "memory": False, "wait_for_idle": True},
     "app": {                     # the desktop app's window, restored when it reopens
         "geometry": None,
         "page": 0,

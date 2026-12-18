@@ -55,6 +55,8 @@ def main(argv=None):
     p.add_argument("--memory", dest="memory", action="store_true", default=None,
                    help="beta: remember facts about you between sessions (~/.opendive/memory.md)")
     p.add_argument("--no-memory", dest="memory", action="store_false")
+    p.add_argument("--no-plugins", dest="plugins", action="store_false", default=True,
+                   help="don't load plugins (turn them on in Settings → Plugins)")
     p.add_argument("--no-schedules", dest="schedules", action="store_false", default=True,
                    help="don't run saved schedules in this session")
     p.add_argument("--max-steps", type=int, default=40)
@@ -146,8 +148,11 @@ def main(argv=None):
     ex.start_listeners()
     inbox: queue.Queue = queue.Queue()
     # In background mode the pill lives on the user's screen; click rings would land in the wrong place.
-    ov = Overlay(args.overlay, display=user_display if bg else args.display, on_stop=lambda: ex.stopped.set(),
-                 on_answer=lambda text: inbox.put(("text", text, time.monotonic(), "pill")))
+    # Background mode keeps out of your way: the pill shows only if you turned that on (Settings → Beta).
+    show_pill = args.overlay and (not bg or bool(beta.get("background_pill")))
+    ov = Overlay(show_pill, display=user_display if bg else args.display, on_stop=lambda: ex.stopped.set(),
+                 on_answer=lambda text: inbox.put(("text", text, time.monotonic(), "pill")),
+                 on_resume=lambda: inbox.put(("text", "/resume", time.monotonic(), "pill")))
     if bg:
         ov.marks = False
         bg.open_url("about:blank")            # start the browser now, while the user types
@@ -163,9 +168,22 @@ def main(argv=None):
                                  f"browser" if bg else ""))
     from .transcript import Transcript
     transcript = Transcript(args.transcript, model=model, enabled=not args.no_transcript)
+    reg = None
+    if args.plugins:
+        from . import plugins as _plugins
+        loaded = _plugins.load()
+        reg = _plugins.Registry([pl for pl in loaded if not pl.error])
+        for pl in loaded:
+            if pl.error:
+                print(f"opendive · plugin {pl.name} didn't load: {pl.error}", file=sys.stderr)
+        for msg in reg.skipped:
+            print(f"opendive · {msg}", file=sys.stderr)
+        if reg:
+            print(f"opendive · plugins: {', '.join(sorted(reg.actions))}", file=sys.stderr)
     agent = Agent(client, stream, ex, ov, settings, inbox, reviewer=reviewer, asr=asr,
                   audio_native=audio_native and args.voice and transcriber is None, trace_dir=args.trace,
-                  transcript=transcript, idle_state="listening" if args.voice else "ready")
+                  transcript=transcript, idle_state="listening" if args.voice else "ready",
+                  plugins=reg or None)
     agent.background = bg
     agent.schedules = args.schedules and (args.interactive or args.voice or not args.task)
     agent.defer_when_busy = bool(beta.get("wait_for_idle", True))
@@ -200,6 +218,24 @@ def main(argv=None):
         if ov.enabled:
             threading.Thread(target=pump_level, daemon=True).start()
 
+    quitting = threading.Event()
+
+    def quit_now():
+        """Leave now: stop the task in flight and skip the goodbye pause."""
+        quitting.set()
+        ex.stopped.set()
+        inbox.put(("text", "/quit", time.monotonic()))
+
+    import signal
+
+    def on_term(*_):                              # the app (or the OS) asks us to stop: clean up first
+        quit_now()
+        raise KeyboardInterrupt
+    try:
+        signal.signal(signal.SIGTERM, on_term)
+    except (ValueError, AttributeError):
+        pass
+
     interactive = args.interactive or (args.voice and not args.voice_file) or not (args.task or args.voice_file)
     if interactive or sys.stdin.isatty():
         def read_stdin():
@@ -207,9 +243,11 @@ def main(argv=None):
                 line = line.strip()
                 if line == "/stop":               # stop the current task, keep the session
                     ex.stopped.set()
+                elif line == "/quit":
+                    break
                 elif line:
                     inbox.put(("text", line, time.monotonic()))
-            inbox.put(("text", "/quit", time.monotonic()))
+            quit_now()                            # /quit or the app closed our input: leave promptly
         threading.Thread(target=read_stdin, daemon=True).start()
         if interactive:
             print(f"opendive · {model} · {args.mode}/{args.speed} · type a request (Esc Esc stops, Ctrl+C quits)")
@@ -229,8 +267,8 @@ def main(argv=None):
     except KeyboardInterrupt:
         pass
     finally:
-        if ov.enabled:
-            time.sleep(3.0)                   # let the final message on the pill be read
+        if ov.enabled and not quitting.is_set() and not interactive:
+            time.sleep(3.0)                   # a one-off task: let its final message on the pill be read
         stream.stop(); ex.stop_listeners(); ov.close()
         if bg:
             # Input listeners and the X connection die with the private screen: their shutdown
@@ -243,7 +281,7 @@ def main(argv=None):
             mic.stop()
         if voice:
             voice.stop()
-            voice.join(10)              # never let Python exit while Whisper is mid-transcription
+            voice.join(2 if quitting.is_set() else 10)   # don't exit mid-transcription, unless quitting
             transcriber = voice = None  # free the models on this thread
         if transcript.path:
             print(f"📝 transcript: {transcript.path}")

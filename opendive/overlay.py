@@ -34,10 +34,12 @@ import time
 class Overlay:
     """Fire-and-forget commands to the HUD process. Every method is a no-op when disabled."""
 
-    def __init__(self, enabled: bool = True, display: str | None = None, on_stop=None, on_answer=None):
+    def __init__(self, enabled: bool = True, display: str | None = None, on_stop=None, on_answer=None,
+                 on_resume=None):
         self.proc = None
         self.on_stop = on_stop
         self.on_answer = on_answer  # called with the text when the user answers a question on the pill
+        self.on_resume = on_resume  # called when the user clicks Resume on a stopped pill
         self.stream = None          # a ScreenStream told to ignore the HUD (see attach)
         self.geom = None
         self.option_rects: list = []  # screen rects of the answer options on the pill
@@ -74,6 +76,8 @@ class Overlay:
             line = line.strip()
             if line == "stop" and self.on_stop:
                 self.on_stop()
+            elif line == "resume" and self.on_resume:
+                self.on_resume()
             elif line.startswith("answer ") and self.on_answer:
                 try:
                     self.on_answer(json.loads(line[7:]))
@@ -105,6 +109,14 @@ class Overlay:
     def state(self, state: str, text: str | None = None):
         """state: ready | listening | thinking | acting | waiting | paused | confirm | done | stopped"""
         self._send(op="state", state=state, text=text)
+
+    def progress(self, value: float | None, text: str | None = None):
+        """A progress bar on the pill: 0..1, -1 for busy (no known end), None to hide it."""
+        self._send(op="progress", value=value, text=text)
+
+    def stopped(self, resumable: bool):
+        self._send(op="state", state="stopped", text="Stopped · ▶ resumes" if resumable else "Stopped",
+                   resumable=resumable)
 
     def you(self, text: str, partial: bool = False):
         self._send(op="you", text=text, partial=partial)
@@ -412,6 +424,9 @@ def _serve():  # pragma: no cover - GUI
         op = cmd.get("op")
         if op == "state":
             set_state(cmd.get("state", "ready"), cmd.get("text"))
+        elif op == "progress":                # the Tk pill has no bar: show the progress text
+            if cmd.get("text"):
+                set_state("acting", cmd["text"])
         elif op == "you":
             pass                              # the pill doesn't echo what you said
         elif op == "agent":

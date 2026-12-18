@@ -513,11 +513,13 @@ class RunPage(QWidget):
 
     def shutdown(self):
         if self.proc and self.proc.state() != QProcess.NotRunning:
-            self.proc.write(b"/quit\n")
+            self.proc.write(b"/quit\n")         # stops a running task too
             self.proc.closeWriteChannel()
-            if not self.proc.waitForFinished(4000):
-                self.proc.kill()
-                self.proc.waitForFinished(1000)
+            if not self.proc.waitForFinished(2500):
+                self.proc.terminate()              # SIGTERM: it still closes its pill and background screen
+                if not self.proc.waitForFinished(2500):
+                    self.proc.kill()
+                    self.proc.waitForFinished(1000)
 
     def _set_running(self, on: bool, status: str, waiting: bool = False):
         self.running, self.waiting = on, waiting
@@ -930,6 +932,12 @@ class SettingsPage(QWidget):
                         "keyboard and screen. Watch it on the Run page. "
                         + ("Stop it with the Stop button: Esc Esc can't reach that screen." if bg_ok
                            else f"Not available here: {bg_why}."), bgt))
+        bgp = Toggle(bool(beta.get("background_pill")), "Show the pill in background mode")
+        bgp.setEnabled(bg_ok)
+        bgp.toggled.connect(lambda on: self.set(beta={"background_pill": on}))
+        add(setting_row("Show the pill in background mode",
+                        "Off: background work stays out of sight (the Run page shows it). On: the pill shows on "
+                        "your screen what it's doing, with Stop and Resume.", bgp))
         signin = QPushButton("Open")
         signin.setObjectName("secondary")
         signin.setCursor(Qt.PointingHandCursor)
@@ -984,6 +992,29 @@ class SettingsPage(QWidget):
                         "A check-in or schedule that comes due while you're using the mouse or keyboard waits until "
                         "you've been away for a minute. Not needed in background mode.", idle))
         self._refresh_schedules()
+
+        # Plugins ------------------------------------------------------------------
+        section("Plugins")
+        pw = QWidget()
+        pl = QHBoxLayout(pw)
+        pl.setContentsMargins(0, 0, 0, 0)
+        pl.setSpacing(8)
+        for text, fn in (("Open folder", self._open_plugins), ("Add example", self._add_example_plugin)):
+            b = QPushButton(text)
+            b.setObjectName("secondary")
+            b.setCursor(Qt.PointingHandCursor)
+            b.clicked.connect(fn)
+            pl.addWidget(b)
+        add(setting_row("Add actions with plugins",
+                        "A plugin is a small Python file in the plugins folder that gives OpenDive a new action "
+                        "(look something up, call an API, control an app). Plugins run with your permissions: "
+                        "only turn on ones you trust. Changes apply to the next task.", pw))
+        self.plugin_box = QWidget()
+        self.plugin_lay = QVBoxLayout(self.plugin_box)
+        self.plugin_lay.setContentsMargins(0, 0, 0, 0)
+        self.plugin_lay.setSpacing(0)
+        lay.addWidget(self.plugin_box)
+        self._refresh_plugins()
 
         # Updates ------------------------------------------------------------------
         section("Updates")
@@ -1091,7 +1122,54 @@ class SettingsPage(QWidget):
             self._refresh_schedules()
             self._flash("Removed")
 
+    # plugins ----------------------------------------------------------------------
+    def _refresh_plugins(self):
+        from . import plugins
+        while self.plugin_lay.count():
+            w = self.plugin_lay.takeAt(0).widget()
+            if w:
+                w.deleteLater()
+        found = plugins.discover()
+        if not found:
+            empty = label("No plugins yet. Put a .py file in the plugins folder, or click Add example.", "muted")
+            empty.setWordWrap(True)
+            empty.setContentsMargins(0, 14, 0, 14)
+            self.plugin_lay.addWidget(empty)
+            return
+        for pg in found:
+            t = Toggle(pg.enabled, f"Use the {pg.name} plugin")
+            t.toggled.connect(lambda on, pid=pg.id, tg=t: self._toggle_plugin(pid, on, tg))
+            where = pg.path if pg.id.startswith("pkg:") else Path(pg.path).name
+            row = setting_row(pg.name, f"{pg.description or 'No description.'}  ({where})", t)
+            self.plugin_lay.addWidget(row)
+            self.plugin_lay.addWidget(rule())
+
+    def _toggle_plugin(self, pid: str, on: bool, toggle):
+        if on and not config.load().get("plugins_ok"):
+            from PySide6.QtWidgets import QMessageBox
+            r = QMessageBox.question(self, "Turn on a plugin?",
+                                     "A plugin is a program: it runs on this computer with your permissions and "
+                                     "can read your files. Only turn on plugins you wrote or trust.\n\nTurn it on?")
+            if r != QMessageBox.Yes:
+                toggle.blockSignals(True)
+                toggle.setChecked(False)
+                toggle.blockSignals(False)
+                return
+            self.set(plugins_ok=True)
+        self.set(plugins={pid: on})
+
+    def _open_plugins(self):
+        from PySide6.QtGui import QDesktopServices
+        from . import plugins
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(plugins.folder())))
+
+    def _add_example_plugin(self):
+        from . import plugins
+        plugins.write_example()
+        self._refresh_plugins()
+
     def showEvent(self, e):
+        self._refresh_plugins()
         self._refresh_schedules()
         self._memory_hint()
         super().showEvent(e)
@@ -1150,6 +1228,10 @@ class SettingsPage(QWidget):
                 QMessageBox.warning(self, "OpenDive", f"Couldn't update: {e}")
                 return
             QMessageBox.information(self, "OpenDive", f"Updated ({msg}). Restart OpenDive to use it.")
+            return
+        if update.managed_install():            # AppImage / .deb: get the new installer from the release page
+            from PySide6.QtGui import QDesktopServices
+            QDesktopServices.openUrl(QUrl(info.get("url") or f"https://github.com/{update.REPO}/releases/latest"))
             return
         import threading
         self.update_btn.setEnabled(False)

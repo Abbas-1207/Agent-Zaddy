@@ -53,10 +53,43 @@ jobs:
           kill $pid 2>/dev/null || true
           ls "$RUNNER_TEMP/shots"
           test -f "$RUNNER_TEMP/shots/app-settings.png"
+      - name: Installer tools
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            Linux)   sudo apt-get install -y -qq dpkg-dev file ;;
+            Windows) command -v iscc || ls "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" || choco install innosetup -y --no-progress ;;
+          esac
+      - name: Installers (.AppImage and .deb, setup .exe, .dmg)
+        id: installers
+        run: python packaging/installers.py
+      - name: Smoke test the installers
+        shell: bash
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          case "$RUNNER_OS" in
+            Linux)
+              A=$(ls dist/*.AppImage); chmod +x "$A"
+              APPIMAGE_EXTRACT_AND_RUN=1 "$A" -m opendive.cli --help | grep -q "usage: opendive"
+              sudo apt-get install -y -qq ./dist/opendive_*.deb
+              opendive --help | grep -q "usage: opendive"
+              test -f /usr/share/applications/io.github.reallyfloppypenguin.opendive.desktop ;;
+            Windows)
+              S=$(ls dist/*-setup.exe)
+              "$S" //VERYSILENT //SUPPRESSMSGBOXES //NORESTART //CURRENTUSER
+              "$LOCALAPPDATA/Programs/OpenDive/OpenDive.exe" -m opendive.cli --help | grep -q "usage: opendive" ;;
+            macOS)
+              D=$(ls dist/*.dmg); hdiutil attach "$D" -mountpoint /tmp/odmg -nobrowse -quiet
+              /tmp/odmg/OpenDive.app/Contents/MacOS/OpenDive -m opendive.cli --help | grep -q "usage: opendive"
+              hdiutil detach /tmp/odmg -quiet ;;
+          esac
       - uses: actions/upload-artifact@v4
         with:
           name: opendive-${{ matrix.os }}
-          path: ${{ steps.build.outputs.asset }}
+          path: |
+            ${{ steps.build.outputs.asset }}
+            ${{ steps.installers.outputs.installers }}
           if-no-files-found: error
 
   publish:
@@ -74,7 +107,7 @@ jobs:
           v=$(python3 -c "import re;print(re.search(r'\"(.+)\"', open('opendive/__init__.py').read()).group(1))")
           test "v$v" = "${{ github.ref_name }}" || { echo "tag ${{ github.ref_name }} != version $v"; exit 1; }
       - name: Checksums (the in-app updater verifies downloads against these)
-        run: cd assets && sha256sum OpenDive-* > SHA256SUMS.txt && cat SHA256SUMS.txt
+        run: cd assets && sha256sum OpenDive-* opendive_* > SHA256SUMS.txt && cat SHA256SUMS.txt
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}

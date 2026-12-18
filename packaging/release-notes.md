@@ -1,10 +1,13 @@
-Download the file for your computer, unpack it, and open **OpenDive**. The first run walks you through it.
+Download the installer for your computer. The first run walks you through it.
 
 | Your computer | File |
 |---|---|
-| Windows 10 / 11 (64-bit) | `OpenDive-…-windows-x64.zip`: unzip, then run `OpenDive\OpenDive.exe` |
-| macOS (Apple silicon) | `OpenDive-…-macos-arm64.zip`: unzip, then right-click **OpenDive.app** → Open the first time |
-| Linux (x64, X11) | `OpenDive-…-linux-x64.tar.gz`: `tar xf` it, then run `OpenDive/OpenDive` |
+| Windows 10 / 11 (64-bit) | `OpenDive-…-windows-x64-setup.exe`: run it (installs for you only, no admin needed) |
+| macOS (Apple silicon) | `OpenDive-…-macos-arm64.dmg`: open it, drag **OpenDive** to Applications, then right-click → Open the first time |
+| Debian, Ubuntu, Mint | `opendive_…_amd64.deb`: `sudo apt install ./opendive_…_amd64.deb` |
+| Any Linux (x64, X11) | `OpenDive-…-linux-x64.AppImage`: `chmod +x` it, then run it |
+
+The `.zip` and `.tar.gz` files hold the same app, unpacked, if you'd rather not install it.
 
 **First-run notes**
 - The builds aren't signed yet. Windows SmartScreen may say "unrecognized app": click *More info → Run anyway*. On macOS, right-click → Open, or run `xattr -dr com.apple.quarantine OpenDive.app`.

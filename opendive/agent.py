@@ -43,6 +43,8 @@ Reply ONLY with JSON objects, one per line. No prose, no code fences. Actions:
 {{"a":"ask","text":"question","options":["choice 1","choice 2"]}}   ask the user and wait for the answer
 {{"a":"done","text":"summary"}}                 the request is finished (put the answer here if they asked a question;
                                                 short Markdown is fine: **bold**, lists, `code`, [links](url))
+{{"a":"progress","value":0.4,"text":"2 of 5 files"}}   show progress on the pill for long multi-step work
+                                                (value 0-1; -1 when there's no known end)
 {{"a":"later","in":600,"text":"what to check"}}  pause this task and come back to it in `in` seconds (fresh look),
                                                 e.g. waiting for a download, a build, a reply. Frees the screen meanwhile.
 {{"a":"schedule","text":"request","at":"09:00","every":"day"}}   run a request later: "at" HH:MM or "in" seconds,
@@ -199,11 +201,29 @@ def _expects_change(a: dict) -> float:
     return 0.0
 
 
+class _PluginCtx:
+    """What a plugin action can do besides returning text."""
+
+    def __init__(self, agent):
+        self._a = agent
+
+    def log(self, text: str):
+        self._a.log(f"  🧩 {text}")
+
+    def say(self, text: str):
+        self._a.ov.state("acting", str(text))
+
+    def progress(self, value, text=None):
+        self._a.ov.progress(value, text)
+
+
 class Agent:
     def __init__(self, client, stream: ScreenStream, executor: Executor, overlay, settings: Settings,
                  inbox: queue.Queue, reviewer=None, asr=None, audio_native: bool = False,
-                 trace_dir: str | None = None, log=print, transcript=None, idle_state: str = "ready"):
+                 trace_dir: str | None = None, log=print, transcript=None, idle_state: str = "ready",
+                 plugins=None):
         self.c, self.s, self.x, self.ov, self.cfg = client, stream, executor, overlay, settings
+        self.plugins = plugins                 # plugins.Registry: extra actions from enabled plugins
         self.inbox, self.reviewer, self.asr, self.audio_native = inbox, reviewer, asr, audio_native
         self.log = log
         from .transcript import NullTranscript
@@ -212,6 +232,9 @@ class Agent:
         self.background = None                # a background.Screen when working in the background
         self.resume_at: float | None = None   # "later": wall-clock time to look again
         self.resume_note = ""
+        self.resume_from = 0.0
+        self._stopped_goal: list[str] = []     # what Stop interrupted, for Resume
+        self._task_log: list[str] = []         # actions done on the current request(s), for Resume
         self.schedules = True                 # fire saved schedules while the session is open
         self.defer_when_busy = True           # timed runs wait until the user stops using the computer
         self.idle_needed = 60.0               # …for this many seconds
@@ -253,7 +276,7 @@ class Agent:
                          getattr(self.x, "user_activity_t", 0.0), self.idle_needed)
 
     def _extra_actions(self) -> str:
-        out = ""
+        out = self.plugins.prompt_actions() if self.plugins else ""
         if self.cfg.memory:
             out += '{"a":"remember","text":"..."}               save a lasting fact about the user for later sessions\n'
         if self.cfg.background:
@@ -261,7 +284,7 @@ class Agent:
         return out
 
     def _extra_rules(self) -> str:
-        out = ""
+        out = self.plugins.prompt_rules() if self.plugins else ""
         if self.cfg.background:
             out += ("\n- You are working on a private background screen the user can't see directly (they keep using "
                     "their own). It has no taskbar or app menu: to open a website use {\"a\":\"open\",\"url\":...}, then "
@@ -373,6 +396,20 @@ class Agent:
                 self.tx.event(f"remembered: {a.get('text', '')}")
             elif why != "already known":
                 self.log(f"🧠 not remembered ({why})")
+            return None
+        if self.plugins and kind in self.plugins.actions:
+            self.ov.state("acting", f"Using {self.plugins.actions[kind].plugin}")
+            r = self.plugins.run(a, _PluginCtx(self))
+            self.log(f"  🧩 {r[:160]}")
+            self.tx.event(r[:300])
+            self._chunk_break = True           # let the model read the result before it goes on
+            return r
+        if kind == "progress":
+            try:
+                v = float(a.get("value", -1))
+            except (TypeError, ValueError):
+                v = -1.0
+            self.ov.progress(v, a.get("text") or None)
             return None
         if kind == "schedule":
             from . import schedule
@@ -512,11 +549,29 @@ class Agent:
                         continue
                     self.log(f"👂 heard: {text}")
                     item = ("text", text, item[2])
+                if item[0] == "text" and item[1].strip().lower() == "/resume":
+                    if self._stopped_goal:
+                        self.goal = self._stopped_goal
+                        self._stopped_goal = []
+                        self.log("▶ resumed")
+                        self.tx.event("resumed by the user")
+                        self.ov.state("thinking", "Resuming…")
+                        done_so_far = "; ".join(self._task_log[-20:]) or "nothing yet"
+                        pending_inputs.append(("text", "The user pressed Resume: carry on with the request you were "
+                                               "stopped in, from where you left off (don't redo finished steps). "
+                                               f"Before the stop you had done: {done_so_far}. "
+                                               "Look at the screen first; it may have changed.",
+                                               item[2]))
+                        st.done = False
+                    continue
                 if item[0] == "text":
                     if item[1].strip().lower() in ("stop", "/stop", "/quit", "quit"):
                         self.tx.event("session ended")
                         st.t_end = time.monotonic(); return st
+                    if not self.goal:
+                        self._task_log = []            # a fresh request starts a fresh log
                     self.goal.append(item[1])
+                    self._stopped_goal = []
                     self.tx.user(item[1], source)
                 pending_inputs.append(item)
                 st.done = False
@@ -563,6 +618,9 @@ class Agent:
                     self.resume_at = None
                     steps = 0                         # a fresh budget for the check
                 else:
+                    span = max(1.0, self.resume_at - self.resume_from)
+                    if int(now_wall * 2) != int((now_wall - 0.2) * 2):   # ~2 updates a second
+                        self.ov.progress(min(1.0, (now_wall - self.resume_from) / span))
                     time.sleep(0.2)
                     continue
             if st.done or not (self.goal or pending_inputs):
@@ -631,12 +689,16 @@ class Agent:
                         except (TypeError, ValueError):
                             secs = 60.0
                         self.resume_at = time.time() + secs
+                        self.resume_from = time.time()
                         self.resume_note = str(a.get("text", "")).strip() or "the task"
                         break
                     r = self._execute(a)
+                    if kind == "say" and a.get("text"):
+                        self._task_log = (self._task_log + [f"said {a['text']!r}"])[-30:]
                     now = time.monotonic(); st.act_s += now - t_mark; t_mark = now
                     if r is not None:
                         executed.append(r)
+                        self._task_log = (self._task_log + [r])[-30:]
                         if not r.startswith(("BLOCKED", "DENIED", "CANCELLED")):
                             st.actions += 1
                             self.tx.action(r)
@@ -742,7 +804,11 @@ class Agent:
     def _on_stop(self, st: Stats):
         self.log("■ stopped")
         self.tx.event("stopped by the user")
-        self.ov.state("stopped", "Stopped")
+        self._stopped_goal = list(self.goal)
+        if hasattr(self.ov, "stopped"):
+            self.ov.stopped(resumable=bool(self._stopped_goal))
+        else:
+            self.ov.state("stopped", "Stopped")
         self.goal = []
         st.done = False
         self.x.stopped.clear()
