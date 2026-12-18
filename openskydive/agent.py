@@ -224,6 +224,8 @@ class Agent:
                  plugins=None):
         self.c, self.s, self.x, self.ov, self.cfg = client, stream, executor, overlay, settings
         self.plugins = plugins                 # plugins.Registry: extra actions from enabled plugins
+        self.speaker = None                    # tts.Speaker: talk back when you spoke (Settings → Voice)
+        self.last_source = "typed"
         self.inbox, self.reviewer, self.asr, self.audio_native = inbox, reviewer, asr, audio_native
         self.log = log
         from .transcript import NullTranscript
@@ -268,6 +270,11 @@ class Agent:
         warm = getattr(client, "warm", None)
         if warm:
             warm(self.system)
+
+    def _talk(self, text: str):
+        """Say it out loud, if talking back is on and you spoke to it last."""
+        if self.speaker and self.last_source == "voice" and str(text).strip():
+            self.speaker.speak(text)
 
     def _user_busy(self) -> bool:
         """Is the user using this computer? (Timed runs wait for them; background mode needn't.)"""
@@ -383,6 +390,7 @@ class Agent:
             return f"pointed at ({a.get('x')},{a.get('y')})"
         if kind == "say":
             self.ov.state("acting", a.get("text", ""))
+            self._talk(a.get("text", ""))
             self.log(f"💬 {a.get('text', '')}")
             self.tx.agent(a.get("text", ""))
             return None
@@ -542,6 +550,10 @@ class Agent:
             # ---- gather input ----
             for item in self._drain_inbox():
                 source = item[3] if len(item) > 3 else ("voice" if item[0] == "audio" else "typed")
+                if item[0] in ("text", "audio") and not str(item[1]).startswith("/"):
+                    self.last_source = source
+                    if self.speaker:
+                        self.speaker.stop()    # you're talking: it stops
                 item = tuple(item[:3])
                 if item[0] == "audio" and not self.audio_native:
                     text = self._transcribe(item[1])
@@ -734,6 +746,7 @@ class Agent:
                 self.log(f"❓ {q}" + (f"   [{' / '.join(opts)}]" if opts else "") + "   (answer on the pill or type it here)")
                 self.tx.agent(f"asked: {q}" + (f" (options: {', '.join(opts)})" if opts else ""))
                 self.ov.ask(q, opts)
+                self._talk(q)
                 answer = self._await_answer(self.answer_timeout)
                 if answer is None:            # Stop, quit, or nobody answered
                     if self.x.stopped.is_set():
@@ -755,6 +768,7 @@ class Agent:
                 self.log(f"✅ {st.summary}")
                 self.tx.agent(f"done: {st.summary}")
                 self.ov.state("done", st.summary or "Done")
+                self._talk(st.summary or "Done")
                 self.goal = []
                 if not interactive and not keep_alive():
                     break

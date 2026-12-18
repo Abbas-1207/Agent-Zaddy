@@ -403,6 +403,17 @@ By default, a check-in or schedule that comes due while you're using the mouse o
 away for a minute**, so it never grabs the computer from under you. You can turn this off in Settings
 (*Don't start while I'm using the computer*). In background mode there's no need to wait.
 
+**A pixel face (optional).** Settings → The pill → *Pixel face* swaps the status symbol for a tiny face: two eyes
+and a smile. It blinks, leans and looks towards the mouse pointer (so it watches where it's clicking), and its
+expression follows what's being said: happy when it's done, sad when something fails, curious when it asks,
+surprised, thinking, or alert during a confirmation. *Reduce motion* keeps it still.
+
+**Talking back (optional).** Settings → Voice → *Talk back when I speak*: when you speak a request, OpenSkydive
+answers out loud (its updates, questions and the final summary), and the face's mouth moves with the words.
+Typed requests stay silent, and speaking again cuts it off. It uses Piper, a natural voice that runs on your computer
+(downloaded once, about 60 MB), or the system voice until then. The microphone ignores it while it talks.
+CLI: `--talk-back`.
+
 **Progress and Resume.** For long multi-step work the pill shows a progress bar
 (`{"a":"progress","value":0.4,"text":"2 of 5 files"}`), and a check-in counts down to its next look. After you press
 Stop, the stop button turns into **▶ Resume** for a minute: it carries on where it left off.
@@ -544,6 +555,7 @@ openskydive/audio.py     microphone (sounddevice / arecord / WAV file) + VAD seg
 openskydive/transcribe.py local faster-whisper / remote ASR, caption + final pipeline
 openskydive/transcript.py the Markdown session transcript
 openskydive/cli.py       the `openskydive` command
+openskydive/tts.py       talking back (Piper or the system voice), lip-sync levels for the face
 openskydive/plugins.py   plugin discovery (without running them), loading, the action registry
 openskydive/memory.py    Beta memory (~/.openskydive/memory.md)
 openskydive/schedule.py  check-ins and schedules (~/.openskydive/schedule.json), "are you using the computer"

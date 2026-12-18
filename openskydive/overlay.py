@@ -114,6 +114,13 @@ class Overlay:
         """A progress bar on the pill: 0..1, -1 for busy (no known end), None to hide it."""
         self._send(op="progress", value=value, text=text)
 
+    def mouth(self, v: float | None):
+        """The face's mouth while talking: loudness 0..1, None when quiet."""
+        self._send(op="mouth", v=None if v is None else round(float(v), 2))
+
+    def mood(self, text: str):
+        self._send(op="mood", text=text)
+
     def stopped(self, resumable: bool):
         self._send(op="state", state="stopped", text="Stopped · ▶ resumes" if resumable else "Stopped",
                    resumable=resumable)

@@ -65,6 +65,9 @@ def main(argv=None):
     p.add_argument("--memory", dest="memory", action="store_true", default=None,
                    help="beta: remember facts about you between sessions (~/.openskydive/memory.md)")
     p.add_argument("--no-memory", dest="memory", action="store_false")
+    p.add_argument("--talk-back", dest="talk_back", action="store_true", default=None,
+                   help="when you speak to it, it answers out loud (Settings, Voice)")
+    p.add_argument("--no-talk-back", dest="talk_back", action="store_false")
     p.add_argument("--no-plugins", dest="plugins", action="store_false", default=True,
                    help="don't load plugins (turn them on in Settings, Plugins)")
     p.add_argument("--no-schedules", dest="schedules", action="store_false", default=True,
@@ -195,6 +198,11 @@ def main(argv=None):
                   transcript=transcript, idle_state="listening" if args.voice else "ready",
                   plugins=reg or None)
     agent.background = bg
+    if args.talk_back is None:
+        args.talk_back = bool(config.load().get("talk_back"))
+    if args.talk_back and args.voice:
+        from . import config as _config, tts
+        agent.speaker = tts.Speaker(_config.home(), on_level=ov.mouth if hasattr(ov, "mouth") else None)
     agent.schedules = args.schedules and (args.interactive or args.voice or not args.task)
     agent.defer_when_busy = bool(beta.get("wait_for_idle", True))
 
@@ -203,6 +211,7 @@ def main(argv=None):
         str(config.load().get("voice_pause") or "normal"), 1.2)
     if args.voice:
         from .audio import Mic
+        from .tts import speaking as _speaking       # it doesn't listen to itself talking
         device = f"file:{args.voice_file}" if args.voice_file else None
         if transcriber:
             from .transcribe import VoicePipeline
@@ -216,9 +225,10 @@ def main(argv=None):
                 ov.you(text)
 
             voice = VoicePipeline(transcriber, inbox, on_partial=show_partial, on_final=show_final).start()
-            mic = Mic(device=device, on_partial=voice.partial, on_final=voice.final, pause_s=pause_s).start()
+            mic = Mic(device=device, on_partial=voice.partial, on_final=voice.final, pause_s=pause_s,
+                      muted=_speaking).start()
         else:
-            mic = Mic(inbox, device=device, pause_s=pause_s).start()
+            mic = Mic(inbox, device=device, pause_s=pause_s, muted=_speaking).start()
         print("🎙  listening… (speak your request; Esc Esc stops a task)")
 
         def pump_level():                     # drive the HUD waveform from the mic level

@@ -48,6 +48,8 @@ jobs:
           esac
           timeout 120 "$B" -m openskydive.cli --help | tee help.txt
           grep -q "usage: openskydive" help.txt
+          timeout 120 "$B" -m openskydive.tts --check | tee tts.txt
+          grep -q "piper: ok" tts.txt
           "$B" --screenshot "$RUNNER_TEMP/shots" &
           pid=$!
           for i in $(seq 60); do [ -f "$RUNNER_TEMP/shots/app-settings.png" ] && break; sleep 1; done

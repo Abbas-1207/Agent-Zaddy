@@ -18,6 +18,7 @@ Demo:  python -m openskydive.overlay_qt --demo
 from __future__ import annotations
 
 import json
+import re
 import math
 import os
 import sys
@@ -75,6 +76,78 @@ def set_theme(choice: str | None):
         FG, BG = (255, 255, 255), (12, 12, 13)
         SURFACE, HAIR = QColor(12, 12, 13, 240), QColor(255, 255, 255, 26)
         TEXT, TEXT_2 = QColor(255, 255, 255, 235), QColor(255, 255, 255, 140)
+
+
+_HAPPY = re.compile(r"\b(done|finished|found|great|perfect|success|nice|all set|ready|sorted|thanks|yay|starred|sent|saved)\b|[!✓✅]", re.I)
+_SAD = re.compile(r"\b(sorry|can't|cannot|couldn't|unable|failed|fail|error|no luck|not found|didn't work|unfortunately|blocked)\b", re.I)
+_SURPRISE = re.compile(r"\b(wow|oh|whoa|huh|unexpected|surprising)\b", re.I)
+
+
+def mood_for(state: str, text: str = "") -> str:
+    """What the face looks like: happy | sad | surprised | curious | thinking | alert | listening | neutral."""
+    t = text or ""
+    if state == "confirm":
+        return "alert"
+    if state == "listening":
+        return "listening"
+    if state == "thinking":
+        return "thinking"
+    if _SAD.search(t) or state == "stopped":
+        return "sad"
+    if _SURPRISE.search(t):
+        return "surprised"
+    if state == "ask" or t.rstrip().endswith("?"):
+        return "curious"
+    if state == "done" or _HAPPY.search(t):
+        return "happy"
+    return "neutral"
+
+
+def face_cells(mood: str, blink: bool, look: tuple[int, int], mouth: float | None) -> set[tuple[int, int]]:
+    """The lit cells of an 11x10 pixel face: two eyes and a mouth, nothing else.
+    `look` moves the eyes a cell towards the pointer (the whole face also moves; see Hud._face)."""
+    dx = look[0]
+    cells: set[tuple[int, int]] = set()
+
+    def eye(x: int, tall: bool = False):
+        x += dx
+        if blink or mood == "alert":                          # closed, or narrowed
+            cells.update({(x, 4), (x + 1, 4)})
+        elif mood == "happy":                                 # ^
+            cells.update({(x - 1, 4), (x, 3), (x + 1, 3), (x + 2, 4)})
+        elif mood == "sad":                                   # looking down, heavy lids
+            cells.update({(x, 4), (x + 1, 4), (x + 1, 3) if x < 5 else (x, 3)})
+        elif mood in ("surprised", "listening") or tall:      # wide open
+            cells.update({(x, 2), (x + 1, 2), (x, 3), (x + 1, 3), (x, 4), (x + 1, 4)})
+        else:
+            cells.update({(x, 3), (x + 1, 3), (x, 4), (x + 1, 4)})
+    eye(2)
+    eye(7, tall=mood == "curious")                            # one eyebrow up, so to speak
+
+    open_ = 0 if mouth is None else (1 if mouth < 0.35 else 2 if mouth < 0.7 else 3)
+    if open_:                                                 # talking: an open smile, as wide as the sound
+        cells.update({(2, 6), (8, 6)})
+        cells.update((x, 7) for x in range(3, 8))
+        for row in range(1, open_):
+            cells.update((x, 7 + row) for x in range(4, 7))
+    elif mood == "happy":                                     # a big D smile
+        cells.update({(2, 6), (8, 6)})
+        cells.update((x, 7) for x in range(3, 8))
+        cells.update((x, 8) for x in range(4, 7))
+    elif mood == "sad":                                       # turned down
+        cells.update((x, 7) for x in range(4, 7))
+        cells.update({(3, 8), (7, 8)})
+    elif mood == "surprised":                                 # o
+        cells.update({(4, 6), (5, 6), (6, 6), (4, 7), (6, 7), (4, 8), (5, 8), (6, 8)})
+    elif mood in ("thinking", "alert"):                       # flat
+        cells.update((x, 7) for x in range(4, 7))
+    elif mood == "curious":                                   # a lopsided little smile
+        cells.update({(7, 6)})
+        cells.update((x, 7) for x in range(4, 7))
+    else:                                                     # a small smile
+        cells.update({(2, 6), (8, 6)})
+        cells.update((x, 7) for x in range(3, 8))
+    return {(x, y) for x, y in cells if -1 <= x < 12 and 0 <= y < 10}
 
 
 def _has_compositor() -> bool:
@@ -151,6 +224,13 @@ class Hud(QWidget):
         self.expanded, self.body, self.options = False, "", []
         self.scroll_y = 0.0                  # how far a long card body is scrolled (wheel)
         self.progress = None                 # None, 0..1, or -1 for "busy" (indeterminate)
+        self.face = bool(self.cfg.get("face"))   # the pixel face instead of the state glyph
+        self.mouth = None                    # 0..1 while talking, None when quiet
+        self.mouth_t = 0.0
+        self.mood = "neutral"
+        self.look = (0, 0)
+        self.next_blink = time.monotonic() + 2.5
+        self.blink_until = 0.0
         self.resumable = False               # a stopped task that Resume can continue
         self.opt_rects: list[QRectF] = []
         self.body_rect = QRectF()
@@ -181,7 +261,29 @@ class Hud(QWidget):
         t.timeout.connect(self._tick)
         t.start(33)
 
+    def _face_tick(self):
+        now = time.monotonic()
+        if self.mouth is not None and now - self.mouth_t > 0.5:
+            self.mouth = None                 # the speaker went quiet without saying so
+        if self.calm:
+            self.look = (0, 0)
+            return
+        if now >= self.next_blink:            # blink every 2.5-7 s, sometimes twice
+            import random
+            self.blink_until = now + 0.12
+            self.next_blink = now + (0.25 if random.random() < 0.15 else random.uniform(2.5, 7.0))
+        from PySide6.QtGui import QCursor
+        cur = QCursor.pos()
+        g = self.geometry()
+        cx, cy = g.x() + M + 22, g.y() + M + H / 2
+        vx, vy = cur.x() - cx, cur.y() - cy
+        def step(v, near):
+            return 0 if abs(v) < near else (1 if v > 0 else -1)
+        self.look = (step(vx, 30), step(vy, 24))
+
     def _tick(self):
+        if self.face:
+            self._face_tick()
         # "Stopped" is feedback, not a lasting state: fall back to the idle pill.
         if self.state == "stopped" and not self.expanded and \
                 time.monotonic() - self.state_t > (60.0 if self.resumable else 2.5):
@@ -396,6 +498,7 @@ class Hud(QWidget):
         self.state_t = time.monotonic()
         if text is not None:
             self.text = text
+        self.mood = mood_for(self.state, self.text if text is None else text)
 
     def handle(self, cmd: dict):
         op = cmd.get("op")
@@ -430,6 +533,13 @@ class Hud(QWidget):
                 self._collapse()
         elif op == "agent":
             self.text = _plain(cmd.get("text", ""))
+        elif op == "face":                  # turn the pixel face on or off
+            self.face = bool(cmd.get("on"))
+        elif op == "mouth":                 # talking: loudness 0..1, or null when it stops
+            v = cmd.get("v")
+            self.mouth, self.mouth_t = (None if v is None else max(0.0, min(1.0, float(v)))), time.monotonic()
+        elif op == "mood":                  # what's being said, for the face
+            self.mood = mood_for(self.state, str(cmd.get("text", "")))
         elif op == "level":
             self.level, self.level_t = float(cmd.get("v", 0)), time.monotonic()
         elif op == "ring":
@@ -546,6 +656,19 @@ class Hud(QWidget):
                     pass
 
     # ---------------------------------------------------------------- painting
+    def _face(self, p: QPainter, c: QPointF, st: str):
+        """A tiny pixel face: two eyes and a mouth that blink, look at the pointer and talk."""
+        cell = 2.0
+        blink = time.monotonic() < self.blink_until
+        mood = self.mood if st not in ("confirm", "listening", "thinking") else mood_for(st)
+        cells = face_cells(mood, blink, self.look, self.mouth)
+        x0 = c.x() - 11 * cell / 2 + self.look[0] * cell        # the face leans towards the pointer
+        y0 = c.y() - 10 * cell / 2 + self.look[1] * cell
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(DANGER).lighter(130) if st == "confirm" else fg(235))
+        for x, y in cells:
+            p.drawRect(QRectF(x0 + x * cell, y0 + y * cell, cell, cell))
+
     def _glyph(self, p: QPainter, c: QPointF, st: str, t: float):
         """One monochrome glyph per state, so state never depends on colour alone."""
         white = fg()
@@ -644,7 +767,10 @@ class Hud(QWidget):
         p.drawLine(QPointF(pill.left() + rad, pill.top() + 1.5), QPointF(pill.right() - rad, pill.top() + 1.5))
 
         cy = pill.top() + H / 2
-        self._glyph(p, QPointF(pill.left() + 22, cy), st, t)
+        if self.face:
+            self._face(p, QPointF(pill.left() + 22, cy), st)
+        else:
+            self._glyph(p, QPointF(pill.left() + 22, cy), st, t)
         tx = pill.left() + 40
         maxw = self.btn.left() - tx - 10
 

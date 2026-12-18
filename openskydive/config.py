@@ -19,6 +19,7 @@ DEFAULTS: dict = {
     "whisper_model": "base",
     "language": "",
     "voice_pause": "normal",     # short | normal | long: how long a pause ends what you said
+    "talk_back": False,          # speak replies aloud when you spoke to it
     "confirm_seconds": 3.0,
     "guard_model": None,         # None = the CLI's default reviewer; '' = off
     "transcripts": True,
@@ -34,6 +35,7 @@ DEFAULTS: dict = {
     },
     "hud": {
         "reduce_motion": False,
+        "face": False,           # a pixel face instead of the state glyph
         "remember_position": True,
         "position": None,        # [x, y] of the pill's top-left, saved when you drag it
     },

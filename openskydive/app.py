@@ -868,6 +868,12 @@ class SettingsPage(QWidget):
         lang.setFixedWidth(120)
         lang.editingFinished.connect(lambda: self.set(language=lang.text().strip()))
         add(setting_row("Language", "A language code such as en or de. Leave empty to detect it.", lang))
+        tb = Toggle(bool(self.cfg.get("talk_back")), "Talk back when I speak")
+        tb.toggled.connect(lambda on: self.set(talk_back=on))
+        add(setting_row("Talk back when I speak",
+                        "When you speak a request, OpenSkydive answers out loud: its questions, updates and the "
+                        "final summary. Typed requests stay silent. Uses a natural voice on this computer "
+                        "(downloaded once, about 60 MB) or the system voice.", tb))
 
         # Pill -----------------------------------------------------------------
         section("Appearance")
@@ -881,6 +887,10 @@ class SettingsPage(QWidget):
         ov = Toggle(bool(self.cfg.get("overlay", True)), "Show the pill")
         ov.toggled.connect(lambda on: self.set(overlay=on))
         add(setting_row("Show the pill", "The small status bar on screen, with a Stop button.", ov))
+        fc = Toggle(bool(hud.get("face")), "Pixel face")
+        fc.toggled.connect(lambda on: self.set(hud={"face": on}))
+        add(setting_row("Pixel face", "A tiny face instead of the status symbol. It blinks, looks towards the "
+                                      "pointer, reacts to what's being said, and moves its mouth when it talks.", fc))
         rm = Toggle(bool(hud.get("reduce_motion")), "Reduce motion")
         rm.toggled.connect(lambda on: self.set(hud={"reduce_motion": on}))
         add(setting_row("Reduce motion", "No pulsing or spinning on the pill, and switches in this app snap instead of sliding.", rm))

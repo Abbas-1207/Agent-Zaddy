@@ -158,3 +158,27 @@ def test_cli_help_prints_on_a_legacy_windows_console():
     r = subprocess.run([sys.executable, "-m", "openskydive.cli", "--help"], capture_output=True, env=env, timeout=60)
     assert r.returncode == 0, r.stderr.decode(errors="replace")[-400:]
     assert b"usage: openskydive" in r.stdout
+
+
+def test_face_moods_follow_what_is_said():
+    from openskydive.overlay_qt import face_cells, mood_for
+    assert mood_for("done", "Found it!") == "happy"
+    assert mood_for("done", "Sorry, I couldn't find it") == "sad"
+    assert mood_for("acting", "Which one do you want?") == "curious"
+    assert mood_for("acting", "Wow, that's new") == "surprised"
+    assert mood_for("confirm", "Send it") == "alert" and mood_for("thinking") == "thinking"
+    faces = {m: face_cells(m, False, (0, 0), None) for m in
+             ("neutral", "happy", "sad", "surprised", "curious", "thinking", "alert", "listening")}
+    assert len({frozenset(c) for c in faces.values()}) >= 7          # they look different
+    assert face_cells("neutral", True, (0, 0), None) != faces["neutral"]               # blinks
+    assert face_cells("neutral", False, (1, 0), None) != faces["neutral"]              # looks around
+    quiet, loud = face_cells("neutral", False, (0, 0), 0.1), face_cells("neutral", False, (0, 0), 0.9)
+    assert len(loud) > len(quiet)                                    # the mouth opens wider when louder
+
+
+def test_talk_back_text_is_speakable():
+    from openskydive.tts import speakable
+    assert speakable("**Done.** See [the page](https://x.y) or https://a.b/c") == "Done. See the page or the link"
+    long = "This is a sentence. " * 60
+    out = speakable(long)
+    assert len(out) <= 400 and out.endswith(".")

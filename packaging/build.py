@@ -44,7 +44,7 @@ def main():
            "--collect-submodules", "pynput",
            "--exclude-module", "playwright", "--exclude-module", "pytest",
            "--add-data", f"{icon}{sep}openskydive/assets"]
-    for pkg in ("faster_whisper", "ctranslate2", "_sounddevice_data"):
+    for pkg in ("faster_whisper", "ctranslate2", "_sounddevice_data", "piper_tts", "onnxruntime"):
         try:
             __import__(pkg)
             cmd += ["--collect-all", pkg]
