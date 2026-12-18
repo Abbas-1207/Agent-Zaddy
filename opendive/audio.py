@@ -55,8 +55,8 @@ class Mic:
     captions); on_final(pcm, t_end) when an utterance ends at a pause. Without callbacks
     the finished utterance is put on `out` as ("audio", wav, t)."""
 
-    def __init__(self, out: queue.Queue | None = None, pause_s: float = 0.6, min_speech_s: float = 0.35,
-                 max_utt_s: float = 12.0, device: str | None = None, muted=lambda: False,
+    def __init__(self, out: queue.Queue | None = None, pause_s: float = 1.2, min_speech_s: float = 0.35,
+                 max_utt_s: float = 30.0, device: str | None = None, muted=lambda: False,
                  on_partial=None, on_final=None, partial_every: float = 0.7):
         self.on_partial, self.on_final, self.partial_every = on_partial, on_final, partial_every
         self.finished = threading.Event()
@@ -140,6 +140,10 @@ class Mic:
             rms = float(np.sqrt(np.mean(np.frombuffer(data, np.int16).astype(np.float32) ** 2)) + 1e-6)
             self.level = rms
             thresh = max(500.0, noise * 3.0)
+            # Hysteresis: starting speech needs a clear signal, but once you're talking, quieter
+            # sound (trailing syllables, a soft word) still counts, so the end isn't cut off.
+            if in_speech:
+                thresh = max(300.0, noise * 1.8, thresh * 0.5)
             loud = rms > thresh and not self.muted()
             if not in_speech:
                 noise = 0.95 * noise + 0.05 * rms if not loud else noise

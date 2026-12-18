@@ -18,6 +18,7 @@ DEFAULTS: dict = {
     "transcribe": "auto",        # auto | local | remote | off
     "whisper_model": "base",
     "language": "",
+    "voice_pause": "normal",     # short | normal | long: how long a pause ends what you said
     "confirm_seconds": 3.0,
     "guard_model": None,         # None = the CLI's default reviewer; '' = off
     "transcripts": True,

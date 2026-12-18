@@ -35,6 +35,8 @@ def main(argv=None):
                         "model, or off (send raw audio to an audio-capable policy model)")
     p.add_argument("--whisper-model", default="base", help="faster-whisper model: tiny, base, small, medium, large-v3-turbo, …")
     p.add_argument("--caption-model", default="tiny", help="faster-whisper model for live captions ('' = same as --whisper-model)")
+    p.add_argument("--pause", type=float, default=None,
+                   help="seconds of silence that end what you said (default from settings: 1.2)")
     p.add_argument("--language", default=None, help="spoken language code (default: auto-detect)")
     p.add_argument("--asr-model", default=OMNI_MODEL, help="OpenRouter audio model for --transcribe remote")
     p.add_argument("--transcript", default=None, help="session transcript file (default ~/.opendive/transcripts/<time>.md)")
@@ -169,6 +171,8 @@ def main(argv=None):
     agent.defer_when_busy = bool(beta.get("wait_for_idle", True))
 
     mic = voice = None
+    pause_s = args.pause or {"short": 0.8, "normal": 1.2, "long": 2.0}.get(
+        str(config.load().get("voice_pause") or "normal"), 1.2)
     if args.voice:
         from .audio import Mic
         device = f"file:{args.voice_file}" if args.voice_file else None
@@ -184,9 +188,9 @@ def main(argv=None):
                 ov.you(text)
 
             voice = VoicePipeline(transcriber, inbox, on_partial=show_partial, on_final=show_final).start()
-            mic = Mic(device=device, on_partial=voice.partial, on_final=voice.final).start()
+            mic = Mic(device=device, on_partial=voice.partial, on_final=voice.final, pause_s=pause_s).start()
         else:
-            mic = Mic(inbox, device=device).start()
+            mic = Mic(inbox, device=device, pause_s=pause_s).start()
         print("🎙  listening… (speak your request; Esc Esc stops a task)")
 
         def pump_level():                     # drive the HUD waveform from the mic level

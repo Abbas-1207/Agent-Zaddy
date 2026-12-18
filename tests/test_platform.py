@@ -295,3 +295,24 @@ def test_onboarding_on_first_open_then_sample_task(tmp_path, monkeypatch):
     w2 = A.Main()                                  # shown once only
     assert w2.pages.currentWidget() is not w2.welcome
     w2.close()
+
+
+def test_vad_keeps_soft_endings_and_short_pauses():
+    """A sentence that trails off quietly, a brief pause, then more words: one utterance, nothing cut."""
+    import numpy as np
+    def tone(sec, amp):
+        n = int(RATE * sec)
+        return (amp * np.sin(np.arange(n) * 2 * np.pi * 220 / RATE)).astype(np.int16).tobytes()
+    audio = tone(0.5, 0) + tone(1.0, 6000) + tone(0.6, 700) + tone(0.9, 0) + tone(0.8, 6000) + tone(2.0, 0)
+    blocks = [audio[i:i + CHUNK * 2] for i in range(0, len(audio), CHUNK * 2)]
+    out = queue.Queue()
+    mic = Mic.__new__(Mic)
+    mic.out, mic.pause_s, mic.min_speech_s, mic.max_utt_s = out, 1.2, 0.35, 30.0
+    mic.muted, mic._stop, mic.level, mic.backend, mic.device = (lambda: False), threading.Event(), 0.0, "test", None
+    mic.on_partial, mic.on_final, mic.partial_every, mic.finished = None, None, 0.7, threading.Event()
+    mic._chunks = lambda: iter(blocks)
+    mic._run()
+    utts = [out.get_nowait() for _ in range(out.qsize())]
+    assert len(utts) == 1                                   # the 0.9 s pause didn't split it
+    seconds = (len(utts[0][1]) - 44) / 2 / RATE
+    assert seconds > 3.0                                    # loud + soft tail + pause + loud all kept

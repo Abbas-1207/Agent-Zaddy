@@ -810,6 +810,13 @@ class SettingsPage(QWidget):
         wm.currentIndexChanged.connect(lambda i: self.set(whisper_model=wm.itemData(i)))
         add(setting_row("Transcription accuracy", "Larger is more accurate but slower. Tiny suits older "
                                                   "laptops.", wm))
+        vp = QComboBox()
+        for key, text in (("short", "Short (0.8 s)"), ("normal", "Normal (1.2 s)"), ("long", "Long (2 s)")):
+            vp.addItem(text, key)
+        vp.setCurrentIndex(max(0, vp.findData(self.cfg.get("voice_pause") or "normal")))
+        vp.currentIndexChanged.connect(lambda i: self.set(voice_pause=vp.itemData(i)))
+        add(setting_row("Pause before sending", "How long you can pause mid-sentence before OpenDive takes what "
+                                                "you said. Choose Long if it cuts you off.", vp))
         lang = QLineEdit(self.cfg.get("language") or "")
         lang.setPlaceholderText("auto")
         lang.setFixedWidth(120)
