@@ -44,7 +44,7 @@ type an answer.
 <p align="center"><img src="docs/app-run.png" width="32%" alt="The app's Run page"> <img src="docs/app-history.png" width="32%" alt="The app's History page"> <img src="docs/app-settings.png" width="32%" alt="The app's Settings page"></p>
 
 <p align="center"><sub><b>The app</b> (<code>opendive-app</code>): run requests, read past sessions, and change settings.
-Black and white, saved as you go.</sub></p>
+Black and white, in light or dark (or matching your desktop), saved as you go. Text meets WCAG AA contrast, control borders meet 3:1, every control has a keyboard focus ring and a screen-reader name, and Reduce motion applies to the app as well as the pill.</sub></p>
 
 A real run on a sandbox display, using Claude Haiku via the Claude Code CLI. An `xmessage` dialog
 offered Cancel / Later / Install update, and its exit code confirmed "Install update" was clicked.

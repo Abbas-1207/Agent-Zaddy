@@ -22,6 +22,7 @@ DEFAULTS: dict = {
     "confirm_seconds": 3.0,
     "guard_model": None,         # None = the CLI's default reviewer; '' = off
     "transcripts": True,
+    "theme": "system",           # system | light | dark
     "overlay": True,
     "servers": {},               # provider -> base URL override (local servers)
     "beta": {"background": False, "memory": False, "wait_for_idle": True},

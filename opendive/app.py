@@ -25,7 +25,8 @@ from PySide6.QtWidgets import (QAbstractButton, QApplication, QBoxLayout, QButto
                                QSizePolicy, QSplitter, QStackedWidget, QTextBrowser, QVBoxLayout, QWidget)
 
 from . import config
-from .ui_style import GREY_100, GREY_200, GREY_400, GREY_500, GREY_700, INK, PAPER, font, font_family
+from .ui_style import (DANGER_TEXT, GREY_50, GREY_100, GREY_200, GREY_400, GREY_500, GREY_700, INK, INK_HOVER,
+                       LINE, PAPER, THEMES, font, font_family)
 
 CLAUDE_CODE_MODELS = [  # (claude --model value, label)
     ("sonnet", "Sonnet (latest): balanced"),
@@ -58,10 +59,42 @@ ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
 CHEVRON = (Path(__file__).parent / "assets" / "chevron-down.svg").as_posix()
+CHEVRON_LIGHT = (Path(__file__).parent / "assets" / "chevron-down-light.svg").as_posix()
+
+
+THEME = "light"
+
+
+def resolve_theme(choice: str | None) -> str:
+    """light | dark | system (follows the desktop's colour scheme)."""
+    if choice in ("light", "dark"):
+        return choice
+    app = QApplication.instance()
+    try:
+        return "dark" if app and app.styleHints().colorScheme() == Qt.ColorScheme.Dark else "light"
+    except AttributeError:                       # Qt < 6.5
+        return "light"
+
+
+def apply_theme(choice: str | None = None):
+    """Switch every token to the theme's value and restyle the running app."""
+    global THEME
+    THEME = resolve_theme(choice if choice is not None else config.load().get("theme", "system"))
+    globals().update(THEMES[THEME])
+    app = QApplication.instance()
+    if app:
+        app.setPalette(light_palette())
+        app.setStyleSheet(qss())
+        for w in app.allWidgets():
+            w.update()
+
+
+def reduce_motion() -> bool:
+    return bool((config.load().get("hud") or {}).get("reduce_motion"))
 
 
 def light_palette() -> "QPalette":
-    """The app's own black-and-white palette, so a dark desktop theme can't recolour parts of it."""
+    """The app's own palette (from the current theme), so the desktop's theme can't recolour parts of it."""
     from PySide6.QtGui import QPalette
     pal = QPalette()
     for group in (QPalette.Active, QPalette.Inactive, QPalette.Disabled):
@@ -71,7 +104,7 @@ def light_palette() -> "QPalette":
                           (QPalette.Highlight, INK), (QPalette.HighlightedText, PAPER),
                           (QPalette.WindowText, GREY_400 if dis else INK), (QPalette.Text, GREY_400 if dis else INK),
                           (QPalette.ButtonText, GREY_400 if dis else INK),
-                          (QPalette.PlaceholderText, GREY_400), (QPalette.Link, INK)):
+                          (QPalette.PlaceholderText, GREY_500), (QPalette.Link, INK)):
             pal.setColor(group, role, QColor(col))
     return pal
 
@@ -82,13 +115,13 @@ def qss() -> str:
     * {{ font-family: "{fam}"; }}
     QMainWindow, QWidget#page, QScrollArea, QScrollArea > QWidget > QWidget {{ background: {PAPER}; }}
     QWidget {{ color: {INK}; font-size: 10pt; }}
-    QWidget#sidebar {{ background: #FAFAFA; border-right: 1px solid {GREY_200}; }}
+    QWidget#sidebar {{ background: {GREY_50}; border-right: 1px solid {GREY_200}; }}
     QLabel#wordmark {{ font-size: 13pt; font-weight: 700; letter-spacing: -0.2px; }}
     QLabel#h1 {{ font-size: 17pt; font-weight: 600; letter-spacing: -0.4px; }}
     QLabel#h2 {{ font-size: 8.5pt; font-weight: 650; color: {GREY_500}; letter-spacing: 0.8px; }}
     QLabel#muted {{ color: {GREY_500}; }}
     QLabel#preview {{ border-radius: 10px; }}
-    QListWidget#schedules {{ border: 1px solid {GREY_200}; border-radius: 8px; padding: 4px; }}
+    QListWidget#schedules {{ border: 1px solid {LINE}; border-radius: 8px; padding: 4px; }}
     QFrame#sample {{ border: 1px solid {GREY_200}; border-radius: 12px; background: {PAPER}; }}
     QPushButton#link {{ background: transparent; border: none; color: {GREY_500}; padding: 8px 4px; }}
     QPushButton#link:hover {{ color: {INK}; text-decoration: underline; }}
@@ -102,37 +135,44 @@ def qss() -> str:
     QPushButton#nav:focus {{ outline: none; border: 1px solid {INK}; }}
     QPushButton#primary {{ background: {INK}; color: {PAPER}; border: 1px solid {INK}; border-radius: 10px;
                            padding: 9px 18px; font-weight: 600; }}
-    QPushButton#primary:hover {{ background: #262626; }}
+    QPushButton#primary:hover {{ background: {INK_HOVER}; border-color: {INK_HOVER}; }}
     QPushButton#primary:disabled {{ background: {GREY_200}; border-color: {GREY_200}; color: {GREY_500}; }}
-    QPushButton#secondary {{ background: {PAPER}; color: {INK}; border: 1px solid {GREY_200}; border-radius: 10px;
+    QPushButton#secondary {{ background: {PAPER}; color: {INK}; border: 1px solid {LINE}; border-radius: 10px;
                              padding: 9px 16px; font-weight: 500; }}
     QPushButton#secondary:hover {{ border-color: {INK}; }}
-    QPushButton#talk {{ background: {PAPER}; color: {INK}; border: 1px solid {GREY_200}; border-radius: 10px;
+    QPushButton#talk {{ background: {PAPER}; color: {INK}; border: 1px solid {LINE}; border-radius: 10px;
         padding: 9px 16px; font-weight: 500; }}
     QPushButton#talk:hover {{ border-color: {INK}; }}
     QPushButton#talk:checked {{ background: {INK}; color: {PAPER}; border-color: {INK}; }}
     QPushButton#talk:focus {{ border: 2px solid {INK}; }}
-    QPushButton#secondary:disabled {{ color: {GREY_400}; border-color: {GREY_100}; }}
+    QPushButton#secondary:disabled {{ color: {GREY_400}; border-color: {GREY_200}; }}
+    QPushButton#danger {{ background: {PAPER}; color: {DANGER_TEXT}; border: 1px solid {DANGER_TEXT};
+                          border-radius: 10px; padding: 9px 16px; font-weight: 500; }}
+    QPushButton#danger:hover {{ background: {DANGER_TEXT}; color: {PAPER}; }}
+    QPushButton#danger:focus {{ outline: none; border: 2px solid {DANGER_TEXT}; }}
+    QPushButton#danger:disabled {{ color: {GREY_400}; border-color: {GREY_200}; }}
     QPushButton#primary:focus, QPushButton#secondary:focus {{ outline: none; border: 2px solid {INK}; }}
     QPushButton#seg {{ background: transparent; border: none; border-radius: 7px; padding: 6px 14px;
                        color: {GREY_700}; font-weight: 500; }}
-    QPushButton#seg:checked {{ background: {PAPER}; color: {INK}; font-weight: 600; border: 1px solid {GREY_200}; }}
-    QPushButton#seg:focus {{ border: 1px solid {INK}; }}
-    QFrame#segbox {{ background: {GREY_100}; border-radius: 9px; }}
+    QPushButton#seg:checked {{ background: {INK}; color: {PAPER}; font-weight: 600; border: none; }}
+    QPushButton#seg:hover:!checked {{ background: {GREY_200}; color: {INK}; }}
+    QPushButton#seg:focus {{ border: 2px solid {INK}; }}
+    QPushButton#seg:checked:focus {{ border: 2px solid {LINE}; }}
+    QFrame#segbox {{ background: {GREY_100}; border: 1px solid {LINE}; border-radius: 9px; }}
     QPlainTextEdit, QLineEdit, QComboBox, QDoubleSpinBox, QTextBrowser, QListWidget {{
-        background: {PAPER}; color: {INK}; border: 1px solid {GREY_200}; border-radius: 10px; padding: 6px 10px;
+        background: {PAPER}; color: {INK}; border: 1px solid {LINE}; border-radius: 10px; padding: 6px 10px;
         selection-background-color: {INK}; selection-color: {PAPER}; }}
     QLineEdit[echoMode="2"] {{ lineedit-password-character: 9679; }}
     QPlainTextEdit:focus, QLineEdit:focus, QComboBox:focus, QDoubleSpinBox:focus, QListWidget:focus {{
         border: 1px solid {INK}; }}
     QPlainTextEdit#prompt {{ font-size: 12pt; padding: 12px 14px; }}
-    QPlainTextEdit#log {{ background: #FAFAFA; color: {GREY_700}; font-size: 9.5pt; }}
+    QPlainTextEdit#log {{ background: {GREY_50}; color: {GREY_700}; font-size: 9.5pt; }}
     QComboBox {{ padding-right: 30px; combobox-popup: 0; }}
     QComboBox::drop-down {{ subcontrol-origin: padding; subcontrol-position: center right; border: none;
         width: 30px; }}
-    QComboBox::down-arrow {{ image: url("{CHEVRON}"); width: 12px; height: 12px; }}
+    QComboBox::down-arrow {{ image: url("{CHEVRON_LIGHT if THEME == 'dark' else CHEVRON}"); width: 12px; height: 12px; }}
     QComboBox::down-arrow:on {{ top: 1px; }}
-    QComboBox:hover {{ border-color: {GREY_400}; }}
+    QComboBox:hover {{ border-color: {INK}; }}
     QComboBox:on {{ border-color: {INK}; }}
     QComboBox QAbstractItemView {{ background: {PAPER}; color: {INK}; border: none;
         outline: none; padding: 4px; selection-background-color: {INK};
@@ -141,7 +181,7 @@ def qss() -> str:
     QComboBox QAbstractItemView::item:hover {{ background: {GREY_100}; color: {INK}; }}
     QComboBox QAbstractItemView::item:selected {{ background: {INK}; color: {PAPER}; }}
     QComboBox QAbstractItemView::separator {{ height: 1px; background: {GREY_200}; margin: 4px 8px; }}
-    QComboBox QFrame {{ background: {PAPER}; border: 1px solid {GREY_200}; }}
+    QComboBox QFrame {{ background: {PAPER}; border: 1px solid {LINE}; }}
     QToolTip {{ background: {INK}; color: {PAPER}; border: none; padding: 6px 8px; border-radius: 6px; }}
     QMenu {{ background: {PAPER}; color: {INK}; border: 1px solid {GREY_200}; padding: 4px; }}
     QMenu::item:selected {{ background: {INK}; color: {PAPER}; }}
@@ -151,8 +191,8 @@ def qss() -> str:
     QListWidget::item:hover:!selected {{ background: {GREY_100}; }}
     QFrame#rule {{ background: {GREY_200}; max-height: 1px; min-height: 1px; border: none; }}
     QScrollBar:vertical {{ width: 10px; background: transparent; margin: 2px; }}
-    QScrollBar::handle:vertical {{ background: {GREY_200}; border-radius: 4px; min-height: 30px; }}
-    QScrollBar::handle:vertical:hover {{ background: {GREY_400}; }}
+    QScrollBar::handle:vertical {{ background: {GREY_400}; border-radius: 4px; min-height: 30px; }}
+    QScrollBar::handle:vertical:hover {{ background: {GREY_500}; }}
     QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; }}
     QToolTip {{ background: {INK}; color: {PAPER}; border: none; padding: 5px 8px; border-radius: 6px; }}
     """
@@ -181,6 +221,9 @@ class Toggle(QAbstractButton):
 
     def _go(self, on):
         self._anim.stop()
+        if reduce_motion():                  # Settings → Reduce motion: snap, don't slide
+            self._set(1.0 if on else 0.0)
+            return
         self._anim.setEndValue(1.0 if on else 0.0)
         self._anim.start()
 
@@ -197,7 +240,7 @@ class Toggle(QAbstractButton):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         r = QRectF(1, 2, 38, 20)
-        track = QColor(INK) if self.isChecked() else QColor(GREY_200)
+        track = QColor(INK) if self.isChecked() else QColor(LINE)
         if not self.isEnabled():
             track = QColor(GREY_100)
         p.setPen(Qt.NoPen)
@@ -580,7 +623,7 @@ def transcript_html(md: str) -> str:
         what = re.sub(r"^done: ", "", what)
         weight = "600" if you or who == "OpenDive" else "400"
         colour = INK if you or who == "OpenDive" else GREY_500
-        out.append(f"<tr><td style='color:{GREY_400}; padding:5px 14px 5px 0; white-space:nowrap' valign='top'>"
+        out.append(f"<tr><td style='color:{GREY_500}; font-variant-numeric: tabular-nums; padding:5px 14px 5px 0; white-space:nowrap' valign='top'>"
                    f"{html.escape(t[:5])}</td>"
                    f"<td style='padding:5px 14px 5px 0; white-space:nowrap; font-weight:{weight}' valign='top'>"
                    f"{html.escape(who_txt)}</td>"
@@ -744,6 +787,7 @@ class SettingsPage(QWidget):
         self.model.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.model.setMinimumContentsLength(20)
         self.model.activated.connect(self._model_picked)
+        self.model.setAccessibleName("Model")
         self.refresh = QPushButton("Refresh")
         self.refresh.setObjectName("secondary")
         self.refresh.setToolTip("Ask the provider or server which models it has")
@@ -824,6 +868,12 @@ class SettingsPage(QWidget):
         add(setting_row("Language", "A language code such as en or de. Leave empty to detect it.", lang))
 
         # Pill -----------------------------------------------------------------
+        section("Appearance")
+        th = Segmented([("system", "Match system"), ("light", "Light"), ("dark", "Dark")],
+                       self.cfg.get("theme", "system"))
+        th.changed.connect(lambda key: (self.set(theme=key), apply_theme(key)))
+        add(setting_row("Theme", "Light, dark, or follow your desktop.", th))
+
         section("The pill")
         hud = self.cfg.get("hud", {})
         ov = Toggle(bool(self.cfg.get("overlay", True)), "Show the pill")
@@ -831,7 +881,7 @@ class SettingsPage(QWidget):
         add(setting_row("Show the pill", "The small status bar on screen, with a Stop button.", ov))
         rm = Toggle(bool(hud.get("reduce_motion")), "Reduce motion")
         rm.toggled.connect(lambda on: self.set(hud={"reduce_motion": on}))
-        add(setting_row("Reduce motion", "No pulsing or spinning; rings appear without animating.", rm))
+        add(setting_row("Reduce motion", "No pulsing or spinning on the pill, and switches in this app snap instead of sliding.", rm))
         rp = Toggle(bool(hud.get("remember_position", True)), "Remember where I put it")
         rp.toggled.connect(lambda on: self.set(hud={"remember_position": on}))
         add(setting_row("Remember where I put it", "Drag the pill anywhere; it comes back there next time.", rp))
@@ -903,7 +953,7 @@ class SettingsPage(QWidget):
         view.setCursor(Qt.PointingHandCursor)
         view.clicked.connect(self._edit_memory)
         forget = QPushButton("Forget everything")
-        forget.setObjectName("secondary")
+        forget.setObjectName("danger")
         forget.setCursor(Qt.PointingHandCursor)
         forget.clicked.connect(self._forget_memory)
         ml2.addWidget(view)
@@ -919,7 +969,7 @@ class SettingsPage(QWidget):
         self.sched_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.sched_list.setAccessibleName("Scheduled check-ins")
         rm = QPushButton("Remove")
-        rm.setObjectName("secondary")
+        rm.setObjectName("danger")
         rm.setCursor(Qt.PointingHandCursor)
         rm.clicked.connect(self._remove_schedule)
         sched_row = SettingRow("Check-ins and schedules",
@@ -1031,6 +1081,11 @@ class SettingsPage(QWidget):
     def _remove_schedule(self):
         from . import schedule
         it = self.sched_list.currentItem()
+        if not (it and it.data(Qt.UserRole)):
+            self._flash("Select one to remove")
+            return
+        if QMessageBox.question(self, "OpenDive", f"Remove this schedule?\n\n{it.text()}") != QMessageBox.Yes:
+            return
         if it and it.data(Qt.UserRole):
             schedule.remove(it.data(Qt.UserRole))
             self._refresh_schedules()
@@ -1277,6 +1332,9 @@ class SettingsPage(QWidget):
     def _flash(self, text):
         self.saved.setText(text)
         self._fade.setOpacity(1.0)
+        if reduce_motion():                      # no fade: show, then clear
+            QTimer.singleShot(1400, lambda: self._fade.setOpacity(0.0))
+            return
         a = QPropertyAnimation(self._fade, b"opacity", self)
         a.setDuration(1400)
         a.setKeyValueAt(0.0, 1.0)
@@ -1579,10 +1637,15 @@ def main():
     app.setDesktopFileName("opendive")         # matches opendive.desktop (panel pinning, icons)
     app.setWindowIcon(app_icon())
     app.setStyle("Fusion")
-    app.setPalette(light_palette())             # ignore the desktop's (possibly dark) colour scheme
+    apply_theme()                               # the app's own light or dark palette, never a half-applied desktop one
     f = font(10)
     app.setFont(f)
     app.setStyleSheet(qss())
+    try:                                        # "Match system" follows the desktop switching light/dark
+        app.styleHints().colorSchemeChanged.connect(
+            lambda *_: apply_theme() if config.load().get("theme", "system") == "system" else None)
+    except AttributeError:
+        pass
     w = Main()
     app.aboutToQuit.connect(w._remember)       # also on logout / Ctrl+Q, not only the close button
     w.show()

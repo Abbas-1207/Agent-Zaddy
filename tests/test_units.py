@@ -103,3 +103,22 @@ def test_updater_versions_and_safe_unpack(tmp_path):
         t.addfile(info, io.BytesIO(b"x"))
     update._safe_extract(good, tmp_path / "ok")
     assert (tmp_path / "ok" / "OpenDive-9-linux-x64" / "OpenDive").exists()
+
+
+def test_theme_tokens_meet_contrast_in_light_and_dark():
+    from opendive.ui_style import THEMES
+
+    def lum(h):
+        c = [int(h.lstrip("#")[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+        c = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+
+    def cr(a, b):
+        hi, lo = sorted([lum(a), lum(b)], reverse=True)
+        return (hi + 0.05) / (lo + 0.05)
+
+    for name, t in THEMES.items():
+        for fg, bg, need in [("INK", "PAPER", 7), ("GREY_500", "PAPER", 4.5), ("GREY_500", "GREY_50", 4.5),
+                             ("GREY_700", "GREY_50", 4.5), ("DANGER_TEXT", "PAPER", 4.5),   # text
+                             ("LINE", "PAPER", 3), ("LINE", "GREY_50", 3), ("PAPER", "LINE", 3)]:  # boundaries, knob
+            assert cr(t[fg], t[bg]) >= need, f"{name}: {fg} on {bg} is {cr(t[fg], t[bg]):.2f}:1"
