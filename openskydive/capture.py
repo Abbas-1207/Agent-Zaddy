@@ -71,7 +71,7 @@ class ScreenStream:
         self._stop.set()
 
     def ignore(self, key: str, rect, ttl: float | None = None):
-        """Leave a screen rect out of change detection, e.g. OpenDive's own animated HUD,
+        """Leave a screen rect out of change detection, e.g. OpenSkydive's own animated HUD,
         which would otherwise make every 'wait until the screen settles' run to its timeout.
         The model still sees it in the frames. rect=None removes it."""
         with self._lock:
@@ -116,7 +116,7 @@ class ScreenStream:
                 bgra = raw.bgra
                 # Exact comparison: a mean-diff on a thumbnail missed small changes
                 # (typed characters, a list scrolling) and left the model on stale frames.
-                cmp, arr = self._masked(raw)      # OpenDive's own HUD doesn't count as a change
+                cmp, arr = self._masked(raw)      # OpenSkydive's own HUD doesn't count as a change
                 changed = cmp != self._prev_cmp
                 if changed:
                     self._prev_cmp = cmp

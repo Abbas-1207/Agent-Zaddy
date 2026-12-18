@@ -1,23 +1,23 @@
-# OpenDive
+# OpenSkydive (formerly OpenDive)
 
-> OpenDive is a free, open-source (MIT) computer-use AI agent and an alternative to OpenAI Skydive. You type or say what you want; it watches the screen continuously and clicks and types for you, acting while the model is still writing. Windows, macOS (Apple silicon) and Linux (X11). Models: Claude (API or Claude Code login), OpenRouter, Ollama, LM Studio, any OpenAI-compatible server.
+> OpenSkydive is a free, open-source (MIT) computer-use AI agent and an alternative to OpenAI Skydive. You type or say what you want; it watches the screen continuously and clicks and types for you, acting while the model is still writing. Windows, macOS (Apple silicon) and Linux (X11). Models: Claude (API or Claude Code login), OpenRouter, Ollama, LM Studio, any OpenAI-compatible server.
 
 ## Get it
-- [Download (setup .exe, .dmg, .deb, .AppImage)](https://github.com/ReallyFloppyPenguin/OpenDive/releases/latest)
-- [Source code and README](https://github.com/ReallyFloppyPenguin/OpenDive)
+- [Download (setup .exe, .dmg, .deb, .AppImage)](https://github.com/ReallyFloppyPenguin/OpenSkydive/releases/latest)
+- [Source code and README](https://github.com/ReallyFloppyPenguin/OpenSkydive)
 
 ## Docs
-- [Quick start](https://github.com/ReallyFloppyPenguin/OpenDive#quick-start-from-source)
-- [How it works, next to Skydive](https://github.com/ReallyFloppyPenguin/OpenDive#how-it-works-next-to-skydive)
-- [Benchmarks](https://github.com/ReallyFloppyPenguin/OpenDive#benchmarks): 8/8 tasks, 7.1 s mean, ~37% faster than screenshot-per-action
-- [OpenDive vs Skydive vs Freefall](https://github.com/ReallyFloppyPenguin/OpenDive#opendive-vs-skydive-vs-freefall)
-- [Plugins](https://github.com/ReallyFloppyPenguin/OpenDive#plugins): one Python file adds an agent action
-- [Check-ins, schedules, background mode, memory](https://github.com/ReallyFloppyPenguin/OpenDive#check-ins-schedules-and-beta-features)
-- [FAQ](https://github.com/ReallyFloppyPenguin/OpenDive#faq)
+- [Quick start](https://github.com/ReallyFloppyPenguin/OpenSkydive#quick-start-from-source)
+- [How it works, next to Skydive](https://github.com/ReallyFloppyPenguin/OpenSkydive#how-it-works-next-to-skydive)
+- [Benchmarks](https://github.com/ReallyFloppyPenguin/OpenSkydive#benchmarks): 8/8 tasks, 7.1 s mean, ~37% faster than screenshot-per-action
+- [OpenSkydive vs Skydive vs Freefall](https://github.com/ReallyFloppyPenguin/OpenSkydive#openskydive-vs-skydive-vs-freefall)
+- [Plugins](https://github.com/ReallyFloppyPenguin/OpenSkydive#plugins): one Python file adds an agent action
+- [Check-ins, schedules, background mode, memory](https://github.com/ReallyFloppyPenguin/OpenSkydive#check-ins-schedules-and-beta-features)
+- [FAQ](https://github.com/ReallyFloppyPenguin/OpenSkydive#faq)
 
 ## FAQ
-- **What is OpenDive?** An open-source AI agent that uses your computer for you. You type or say what you want ("find the cheapest direct flight to Malaysia next week"), and it watches the screen and moves the mouse and keyboard to do it, telling you what it's doing in a small floating pill.
-- **Is OpenDive a free alternative to OpenAI Skydive?** Yes. It's MIT-licensed, it copies Skydive's main ideas (continuous screen video, acting while the model is still answering, voice, Esc Esc to stop, confirmation before risky actions), and it runs on free OpenRouter models or local models through Ollama or LM Studio. See How it works, next to Skydive.
+- **What is OpenSkydive?** An open-source AI agent that uses your computer for you. You type or say what you want ("find the cheapest direct flight to Malaysia next week"), and it watches the screen and moves the mouse and keyboard to do it, telling you what it's doing in a small floating pill.
+- **Is OpenSkydive a free alternative to OpenAI Skydive?** Yes. It's MIT-licensed, it copies Skydive's main ideas (continuous screen video, acting while the model is still answering, voice, Esc Esc to stop, confirmation before risky actions), and it runs on free OpenRouter models or local models through Ollama or LM Studio. See How it works, next to Skydive.
 - **Which AI models does it work with?** Claude (with an Anthropic key, or the login of a locally installed Claude Code CLI), any model on OpenRouter, local models through Ollama or LM Studio, and any OpenAI-compatible server. It needs a model that can read images.
 - **Can it run fully offline with a local model?** Yes: point it at Ollama or LM Studio with a vision model, and speech is transcribed locally with Whisper. Small local models are slower and less accurate than Claude or large hosted models.
 - **Does it work on Windows, macOS and Linux?** Yes. Windows 10 and 11, macOS on Apple silicon, and Linux on X11 (Wayland apps work through XWayland). Download the .exe, .dmg, .deb or .AppImage from Releases.

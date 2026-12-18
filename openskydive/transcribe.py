@@ -1,6 +1,6 @@
 """Speech-to-text: live captions while you talk, and a final transcript per utterance.
 
-Skydive shows what it heard and keeps a transcript of what was said. OpenDive does
+Skydive shows what it heard and keeps a transcript of what was said. OpenSkydive does
 the same with open-source speech recognition running locally:
 
   LocalWhisper   faster-whisper (CTranslate2 Whisper), CPU int8 by default. Audio never

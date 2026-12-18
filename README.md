@@ -1,24 +1,26 @@
-# OpenDive: the open-source alternative to OpenAI Skydive
+# OpenSkydive: the open-source alternative to OpenAI Skydive
 
-[![ci](https://github.com/ReallyFloppyPenguin/OpenDive/actions/workflows/ci.yml/badge.svg)](https://github.com/ReallyFloppyPenguin/OpenDive/actions/workflows/ci.yml)
-[![release](https://img.shields.io/github/v/release/ReallyFloppyPenguin/OpenDive)](https://github.com/ReallyFloppyPenguin/OpenDive/releases/latest)
+[![ci](https://github.com/ReallyFloppyPenguin/OpenSkydive/actions/workflows/ci.yml/badge.svg)](https://github.com/ReallyFloppyPenguin/OpenSkydive/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/ReallyFloppyPenguin/OpenSkydive)](https://github.com/ReallyFloppyPenguin/OpenSkydive/releases/latest)
 [![license: MIT](https://img.shields.io/badge/license-MIT-black)](LICENSE)
 ![Windows · macOS · Linux](https://img.shields.io/badge/platforms-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-black)
 
-**OpenDive is a free, open-source computer-use AI agent: you tell it what to do, by typing or speaking, and it
+**OpenSkydive is a free, open-source computer-use AI agent: you tell it what to do, by typing or speaking, and it
 watches your screen and clicks and types for you.** It's a real-time, Skydive-style desktop agent for Windows, macOS and
 Linux that works with Claude, OpenRouter (including free models), Ollama, LM Studio or any OpenAI-compatible model.
 
-[Download](https://github.com/ReallyFloppyPenguin/OpenDive/releases/latest) ·
-[Website](https://reallyfloppypenguin.github.io/OpenDive/) · [FAQ](#faq) ·
-[OpenDive vs Skydive vs Freefall](#opendive-vs-skydive-vs-freefall) · [Plugins](#plugins)
+*Formerly OpenDive. An independent project, not affiliated with or endorsed by OpenAI.*
 
-Type or speak a request. OpenDive watches your screen continuously and starts clicking
+[Download](https://github.com/ReallyFloppyPenguin/OpenSkydive/releases/latest) ·
+[Website](https://reallyfloppypenguin.github.io/OpenSkydive/) · [FAQ](#faq) ·
+[OpenSkydive vs Skydive vs Freefall](#openskydive-vs-skydive-vs-freefall) · [Plugins](#plugins)
+
+Type or speak a request. OpenSkydive watches your screen continuously and starts clicking
 and typing while the model is still writing its answer. Move your mouse and it backs off;
 press <kbd>Esc</kbd> <kbd>Esc</kbd> and it stops. It runs on open-weight models through
 OpenRouter's free tier, or on Claude through a locally installed Claude Code CLI.
 
-<p align="center"><a href="docs/demo-skyscanner.mp4"><img src="docs/demo-skyscanner.gif" width="860" alt="Demo: OpenDive searches Skyscanner for the cheapest direct flight from London to Malaysia"></a></p>
+<p align="center"><a href="docs/demo-skyscanner.mp4"><img src="docs/demo-skyscanner.gif" width="860" alt="Demo: OpenSkydive searches Skyscanner for the cheapest direct flight from London to Malaysia"></a></p>
 
 <p align="center"><sub><b>Demo</b> on a real site: <i>"On Skyscanner, find the cheapest direct one-way flight from London
 to Malaysia leaving in the next week."</i> Claude Sonnet via the Claude Code CLI. It picks Malaysia, switches to one way and
@@ -26,18 +28,18 @@ direct, searches, opens the whole-week price view, closes a pop-up, waits for th
 Malaysia Airlines LHR→KUL, 24 Dec, £859, noting which days it checked live and which came from cached prices.
 55 s, 32 actions, nothing booked. GIF at 2× speed; <a href="docs/demo-skyscanner.mp4">the MP4</a> is real time.</sub></p>
 
-<p align="center"><a href="docs/captcha.mp4"><img src="docs/captcha.gif" width="420" alt="OpenDive passing a CAPTCHA-style test page: checkbox, tile selection, distorted text and a slider puzzle"></a></p>
+<p align="center"><a href="docs/captcha.mp4"><img src="docs/captcha.gif" width="420" alt="OpenSkydive passing a CAPTCHA-style test page: checkbox, tile selection, distorted text and a slider puzzle"></a></p>
 
 <p align="center"><sub><b>A CAPTCHA-style test</b> (<code>bench/web/captcha.html</code>, our own page with new puzzles on
 every load): tick the box, select every tile with a blue triangle, read distorted text, drag a slider into the gap.
-Passed all four with no mistakes in 21.9 s. It's a test of seeing and precise pointing; on real sites, OpenDive
+Passed all four with no mistakes in 21.9 s. It's a test of seeing and precise pointing; on real sites, OpenSkydive
 stops and tells you when it meets a bot check.</sub></p>
 
 <table><tr>
 <td width="46%" valign="top"><img src="docs/hud.png" alt="The pill in each state: ready, listening, thinking, paused, working, confirming, a question with answer options, and a final summary rendered from Markdown"></td>
 <td valign="top">
 
-**The pill.** A small black bar that shows what OpenDive is doing, with a Stop button.
+**The pill.** A small black bar that shows what OpenSkydive is doing, with a Stop button.
 Each state has its own glyph, so it never relies on colour alone:
 ready ○ · listening (waveform) · thinking (spinner) · paused ‖ · working ● ·
 confirm (red, *Esc cancels*) · question ? · done ✓.
@@ -52,16 +54,16 @@ type an answer.
 
 <p align="center"><img src="docs/app-run.png" width="32%" alt="The app's Run page"> <img src="docs/app-history.png" width="32%" alt="The app's History page"> <img src="docs/app-settings.png" width="32%" alt="The app's Settings page"></p>
 
-<p align="center"><sub><b>The app</b> (<code>opendive-app</code>): run requests, read past sessions, and change settings.
+<p align="center"><sub><b>The app</b> (<code>openskydive-app</code>): run requests, read past sessions, and change settings.
 Black and white, in light or dark (or matching your desktop), saved as you go. Text meets WCAG AA contrast, control borders meet 3:1, every control has a keyboard focus ring and a screen-reader name, and Reduce motion applies to the app as well as the pill.</sub></p>
 
 A real run on a sandbox display, using Claude Haiku via the Claude Code CLI. An `xmessage` dialog
 offered Cancel / Later / Install update, and its exit code confirmed "Install update" was clicked.
-The model flagged the click as consequential, so OpenDive paused for a cancellable countdown first.
+The model flagged the click as consequential, so OpenSkydive paused for a cancellable countdown first.
 (The "eyes graphic" is a leftover `xeyes` test window.)
 
 ```
-$ opendive --model claude-code:haiku "there's an update prompt on screen, install the update"
+$ openskydive --model claude-code:haiku "there's an update prompt on screen, install the update"
 ⚠ About to: Installs the pending system update the user requested, which may restart the machine  —  Esc to cancel
   ▸ {"a": "click", "x": 515, "y": 362, "target": "Install update button", "confirm": "Installs the pending system update…"}
 ✅ Clicked Install update; the update prompt has closed and the screen now shows only the eyes graphic, so the install appears to be running.
@@ -69,23 +71,23 @@ $ opendive --model claude-code:haiku "there's an update prompt on screen, instal
 — 6.5s · 2 model calls · 1 actions · first-action latency median 1.42s · done
 ```
 
-> ⚠️ OpenDive drives your **real** mouse and keyboard. Try it in the sandbox first (see [Quick start](#quick-start)).
+> ⚠️ OpenSkydive drives your **real** mouse and keyboard. Try it in the sandbox first (see [Quick start](#quick-start)).
 > Keep <kbd>Esc</kbd> <kbd>Esc</kbd> in mind.
 
 ## Download
 
-Get the app from [**Releases**](https://github.com/ReallyFloppyPenguin/OpenDive/releases/latest). No Python is needed.
+Get the app from [**Releases**](https://github.com/ReallyFloppyPenguin/OpenSkydive/releases/latest). No Python is needed.
 
 | Your computer | Download |
 |---|---|
-| Windows 10 / 11 | `OpenDive-…-windows-x64-setup.exe`: installs for you only (no admin), adds it to the Start menu |
-| macOS (Apple silicon) | `OpenDive-…-macos-arm64.dmg`: drag OpenDive to Applications |
-| Linux: Debian, Ubuntu, Mint | `opendive_…_amd64.deb`: `sudo apt install ./opendive_…_amd64.deb`, then *OpenDive* in your menu |
-| Linux: any distro | `OpenDive-…-linux-x64.AppImage`: `chmod +x` it and run it |
+| Windows 10 / 11 | `OpenSkydive-…-windows-x64-setup.exe`: installs for you only (no admin), adds it to the Start menu |
+| macOS (Apple silicon) | `OpenSkydive-…-macos-arm64.dmg`: drag OpenSkydive to Applications |
+| Linux: Debian, Ubuntu, Mint | `openskydive_…_amd64.deb`: `sudo apt install ./openskydive_…_amd64.deb`, then *OpenSkydive* in your menu |
+| Linux: any distro | `OpenSkydive-…-linux-x64.AppImage`: `chmod +x` it and run it |
 
 The `.zip` / `.tar.gz` files are the same app unpacked, for running without installing (the in-app updater uses them).
  The builds aren't signed yet, so the release notes explain the first-run prompts.
-The first run walks you through it and offers a sample task: *"Star the opendive repo on github"*.
+The first run walks you through it and offers a sample task: *"Star the openskydive repo on github"*.
 
 ## Quick start (from source)
 
@@ -93,14 +95,14 @@ Requirements: Python ≥ 3.11 and [uv](https://docs.astral.sh/uv/) (or plain pip
 Linux needs an X11 session.
 
 ```bash
-git clone https://github.com/ReallyFloppyPenguin/OpenDive && cd OpenDive
+git clone https://github.com/ReallyFloppyPenguin/OpenSkydive && cd OpenSkydive
 uv venv --python 3.12 --managed-python .venv     # uv's Python ships Tk (overlays, tests)
 uv pip install -p .venv -e ".[ui]"               # text only: the core + the Qt HUD
 # or ".[all]" to add voice (microphone + local Whisper)
 ```
 
 The commands below use `.venv/bin/…`; on Windows that's `.venv\Scripts\…`
-(e.g. `.venv\Scripts\opendive.exe -i`).
+(e.g. `.venv\Scripts\openskydive.exe -i`).
 
 Pick a model backend:
 
@@ -116,21 +118,21 @@ Try it in a sandbox first (Linux; on Windows/macOS start with a harmless request
 ```bash
 Xephyr :7 -screen 1024x700 -ac -br &              # a nested X server in a window
 DISPLAY=:7 xmessage -center -buttons "Cancel,Later,Install" "An update is available." &
-.venv/bin/opendive --display :7 --model claude-code:haiku "click Later on the update dialog"
+.venv/bin/openskydive --display :7 --model claude-code:haiku "click Later on the update dialog"
 ```
 
 Then on your desktop, either open the app:
 
 ```bash
-.venv/bin/opendive-app                             # Run · History · Settings
+.venv/bin/openskydive-app                             # Run · History · Settings
 ```
 
 or use the terminal:
 
 ```bash
-.venv/bin/opendive --model claude-code:sonnet -i  # type requests, one per line
-.venv/bin/opendive --voice                         # speak them (local Whisper, or Omni hears the audio directly)
-.venv/bin/opendive --speed fastest "open a terminal and run uptime"
+.venv/bin/openskydive --model claude-code:sonnet -i  # type requests, one per line
+.venv/bin/openskydive --voice                         # speak them (local Whisper, or Omni hears the audio directly)
+.venv/bin/openskydive --speed fastest "open a terminal and run uptime"
 ```
 
 Settings you save in the app become the defaults for these flags; a flag you pass still wins.
@@ -147,10 +149,10 @@ Pick a provider and model in the app (Settings → Model), or pass `--model prov
 | OpenAI · Anthropic API · Google Gemini · Groq · Mistral · Together AI · xAI | `openai:<model>`, `anthropic:claude-sonnet-5-5`, `gemini:<model>`, … | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, … |
 | Ollama (local) | `ollama:qwen2.5vl:7b` | none |
 | LM Studio (local) | `lmstudio:<model>` | none |
-| Any OpenAI-compatible server (llama.cpp, vLLM, …) | `local:<model>` with `OPENDIVE_LOCAL_URL=http://host:port/v1` | optional `LOCAL_API_KEY` |
+| Any OpenAI-compatible server (llama.cpp, vLLM, …) | `local:<model>` with `OPENSKYDIVE_LOCAL_URL=http://host:port/v1` | optional `LOCAL_API_KEY` |
 
 The app lists each provider's or server's models for you (Refresh re-asks a local server) and saves keys in a file only
-you can read. Use a model that accepts images: OpenDive works from screenshots.
+you can read. Use a model that accepts images: OpenSkydive works from screenshots.
 
 | flag | meaning |
 |---|---|
@@ -179,16 +181,16 @@ you can read. Use a model that accepts images: OpenDive works from screenshots.
 On 14 Dec 2026 OpenAI launched **Skydive** in the ChatGPT Mac app. It controls your computer by
 voice "at human speed": 17× faster reaction time than its previous computer-use agent, and about
 2 minutes instead of 11 per OSWorld task at similar accuracy. It's closed, Mac-only and limited to
-paid tiers. OpenDive reproduces the *architecture* in the open, so the idea can be studied,
+paid tiers. OpenSkydive reproduces the *architecture* in the open, so the idea can be studied,
 benchmarked and improved on any model.
 
 ## How it works, next to Skydive
 
-| Skydive (from OpenAI's launch post and coverage) | OpenDive |
+| Skydive (from OpenAI's launch post and coverage) | OpenSkydive |
 |---|---|
 | **A live video feed** of the desktop replaces "take screenshot → send → act → take screenshot". The model sees the screen while actions run, and the passage of time. | `capture.py` grabs the screen continuously, keeps every frame that **changed** (exact byte comparison), and each look sends the **sequence of frames since the last look** with relative timestamps. A look always takes a fresh frame. |
 | **Speech goes in as audio tokens**, and it starts on step 1 while you're still talking. | `audio.py` cuts speech at short pauses, so the first clause is sent while you keep talking. With an audio-capable model (NVIDIA Nemotron-3 Nano Omni) the raw WAV goes straight in. With any other model, `transcribe.py` runs local faster-whisper: live captions while you talk, a final transcript at each pause. |
-| Shows what you said and keeps a **transcript and text summary** of the session, never screen images or audio. | Every session writes a Markdown transcript (what you typed or said, what OpenDive did and replied) to `~/.opendive/transcripts/`. Screens and audio are never saved unless you pass `--trace`. |
+| Shows what you said and keeps a **transcript and text summary** of the session, never screen images or audio. | Every session writes a Markdown transcript (what you typed or said, what OpenSkydive did and replied) to `~/.openskydive/transcripts/`. Screens and audio are never saved unless you pass `--trace`. |
 | **17–26× faster** reaction time from a rebuilt real-time inference stack. | **Streamed action execution.** The model writes one JSON action per line, and each runs as soon as its line finishes streaming. The model plans *chunks* (fill a whole form in one reply) and only asks for a new look when the next step depends on an unseen screen. New input cancels the request in flight. |
 | — | **Settle-aware waiting.** A `wait` ends as soon as the screen stops changing instead of sleeping blind. After every chunk, the agent waits until the result of its *last* action has painted. |
 | Default / Fastest speed tiers. | `--speed default` / `--speed fastest` (smaller frames, fewer per look, instant cursor). |
@@ -220,7 +222,7 @@ These are the measured fixes that took the agent from flaky to reliable:
    a `wait` returns as soon as the page has painted.
 6. **Settling must wait for navigation to *start*.** After Enter in the address bar, Chrome
    paints nothing for a few hundred ms. A plain "quiet screen" check returned at once, the model
-   saw the old page and retyped the URL. OpenDive now waits for a significant change to begin after
+   saw the old page and retyped the URL. OpenSkydive now waits for a significant change to begin after
    navigation-like actions. Changes under 0.2% of the screen (blinking caret, tab spinner) don't
    count, so pages with small animations still settle.
 7. **Never click a browser's address bar to type a URL.** On `about:blank`, clicking and typing
@@ -229,7 +231,7 @@ These are the measured fixes that took the agent from flaky to reliable:
 8. **Older frames can be smaller.** Only the newest frame needs full resolution for pointing.
    Earlier frames are sent at half size, so they show motion while keeping time-to-first-token low.
 9. **Use XTest for keyboard input.** pynput sends characters as synthetic `XSendEvent`s, which many apps
-   ignore. OpenDive injects real key events and remaps a spare keycode for characters that aren't in the layout.
+   ignore. OpenSkydive injects real key events and remaps a spare keycode for characters that aren't in the layout.
 10. **A malformed action must not kill the task.** It's returned to the model as an error, and it retries.
 11. **Your own UI must not count as screen activity.** The animated pill kept every "wait until the
     screen settles" running to its 4 s timeout on a real desktop (measured: 4.01 s per wait with the pill
@@ -369,7 +371,7 @@ latency is lower because it sends one frame per look, against dive's frame seque
 
 **How this relates to Skydive's numbers.** OpenAI reports 17–26× faster *reaction time* and about 5×
 faster OSWorld tasks (about 2 vs 11 minutes) than its own earlier computer use. OSWorld tasks are much
-longer than these. OpenDive's classic baseline is also already a fast loop: a non-reasoning model,
+longer than these. OpenSkydive's classic baseline is also already a fast loop: a non-reasoning model,
 a warm session and no fixed waits. So the headroom here is smaller, and the numbers aren't directly comparable. The remaining gap to Skydive is
 mostly the model: a natively streaming video+audio model removes the per-look request overhead
 (about 0.8–1.5 s here) that a request/response API can't.
@@ -394,8 +396,8 @@ Then it comes back with a fresh look:
 
 **Schedules.** Ask for something at a time or on repeat, such as *"every morning at 9, check my calendar"* or
 *"check the inbox for a reply from Sam every hour"*. The agent saves it with
-`{"a":"schedule","text":…,"at":"09:00","every":"day"}`. Schedules live in `~/.opendive/schedule.json` and fire
-while OpenDive is open (the app, or `opendive -i`). You can see and remove them in Settings.
+`{"a":"schedule","text":…,"at":"09:00","every":"day"}`. Schedules live in `~/.openskydive/schedule.json` and fire
+while OpenSkydive is open (the app, or `openskydive -i`). You can see and remove them in Settings.
 
 By default, a check-in or schedule that comes due while you're using the mouse or keyboard **waits until you've been
 away for a minute**, so it never grabs the computer from under you. You can turn this off in Settings
@@ -407,7 +409,7 @@ Stop, the stop button turns into **▶ Resume** for a minute: it carries on wher
 
 **Beta** (Settings → Beta):
 
-- **Background mode** (Linux). OpenDive works on its own invisible screen (Xvfb) with its own browser, so you keep
+- **Background mode** (Linux). OpenSkydive works on its own invisible screen (Xvfb) with its own browser, so you keep
   your mouse, keyboard and screen. The Run page shows a live preview of the
   background screen. Its browser profile is separate and persistent: use *Sign in to the background browser* once
   for sites it should use while signed in. The pill is hidden in background mode unless you turn on *Show the pill
@@ -415,19 +417,19 @@ in background mode*. Esc Esc can't reach that screen, so use Stop. Needs `xvfb` 
   Chromium or Firefox. CLI: `--background`.
 - **Memory.** The agent learns lasting facts about you (your name, the apps and sites you use, preferences) with
   `{"a":"remember","text":…}`, and reads them at the start of each session. They're kept only on your computer,
-  in `~/.opendive/memory.md`. You can view, edit or clear them in Settings. Anything that looks like a password, code,
+  in `~/.openskydive/memory.md`. You can view, edit or clear them in Settings. Anything that looks like a password, code,
   key or card number is refused. CLI: `--memory`.
 
 ## Plugins
 
 A plugin gives the agent a new action: look something up, call an API, drive an app through its own CLI. It's one
-Python file in `~/.opendive/plugins/` (Settings → Plugins → *Open folder*; *Add example* writes a dice roller):
+Python file in `~/.openskydive/plugins/` (Settings → Plugins → *Open folder*; *Add example* writes a dice roller):
 
 ```python
 NAME = "Weather"
 DESCRIPTION = "Look up the weather for a city."
 
-from opendive.plugins import action
+from openskydive.plugins import action
 
 @action("weather", example='{"a":"weather","city":"Paris"}', help="current weather for a city")
 def weather(args, ctx):
@@ -440,7 +442,7 @@ RULES = "Use weather instead of opening a weather website."      # optional, add
 
 `ctx.say(text)` and `ctx.progress(value, text)` update the pill. Plugins are **off until you switch each one on** in
 Settings, because a plugin runs with your permissions. Their names and descriptions are read without running them.
-Packages can offer plugins through the `opendive.plugins` entry-point group. CLI: `--no-plugins` skips them all.
+Packages can offer plugins through the `openskydive.plugins` entry-point group. CLI: `--no-plugins` skips them all.
 
 ## Updates
 
@@ -449,7 +451,7 @@ The app checks GitHub for a new release once a day (Settings → Updates; you ca
 checks it against the release's `SHA256SUMS.txt`. It then swaps it in and restarts. If the swap fails, the old
 version stays. The AppImage and the `.deb` can't replace themselves, so for those *Install* opens the release
 page to download the new one. From a source checkout, it runs `git pull --ff-only`. To publish a release, bump
-`opendive/__init__.py`, then tag: `git tag v0.3.0 && git push --tags`. The release workflow builds and
+`openskydive/__init__.py`, then tag: `git tag v0.3.0 && git push --tags`. The release workflow builds and
 smoke-tests all three platforms (including installing each installer), then publishes them with checksums.
 
 ## Platforms
@@ -472,10 +474,10 @@ text field, types mixed text (including non-ASCII on Windows/macOS), and replace
 select-all shortcut. Unicode typing on Linux is verified in Chrome (`Hello, Wörld! — naïve ✓ 日本`
 arrives exactly).
 
-Wayland: OpenDive needs X11 (or apps running under XWayland). Native Wayland would need portal-based
+Wayland: OpenSkydive needs X11 (or apps running under XWayland). Native Wayland would need portal-based
 capture and input; it's on the roadmap.
 
-**macOS permissions.** Give your terminal (or the Python that runs OpenDive) these three permissions in
+**macOS permissions.** Give your terminal (or the Python that runs OpenSkydive) these three permissions in
 System Settings → Privacy & Security: **Screen Recording** (to see), **Accessibility** (to click and type),
 and **Input Monitoring** (to notice when you take over). Restart the terminal afterwards.
 
@@ -525,28 +527,28 @@ any action that sends, buys or deletes. `heard` is used for transcribed speech.
 ## Layout
 
 ```
-opendive/capture.py   continuous capture, exact change detection, fresh grabs, settle detection
-opendive/model.py     OpenRouter streaming client (with fallbacks), Claude Code CLI backend,
+openskydive/capture.py   continuous capture, exact change detection, fresh grabs, settle detection
+openskydive/model.py     OpenRouter streaming client (with fallbacks), Claude Code CLI backend,
                       incremental JSON-action parser, per-model coordinate convention
-opendive/agent.py     dive / classic loop, prompt, history, interruption, settle-aware waits
-opendive/actions.py   mouse, XTest keyboard (Linux), user override, Esc Esc
-opendive/platform.py  per-OS keyboard backend, desktop description, shortcuts, permission checks
-opendive/guard.py     blocklist, consequential-action rules, LLM reviewer, countdown
-opendive/overlay_qt.py the pill (PySide6): light/dark, state glyphs, questions, scrolling Markdown summaries,
+openskydive/agent.py     dive / classic loop, prompt, history, interruption, settle-aware waits
+openskydive/actions.py   mouse, XTest keyboard (Linux), user override, Esc Esc
+openskydive/platform.py  per-OS keyboard backend, desktop description, shortcuts, permission checks
+openskydive/guard.py     blocklist, consequential-action rules, LLM reviewer, countdown
+openskydive/overlay_qt.py the pill (PySide6): light/dark, state glyphs, questions, scrolling Markdown summaries,
                       progress bar, Stop / Resume, click rings
-opendive/app.py       the desktop app: Run, History, Settings
-opendive/config.py    saved settings (~/.opendive/config.json), shared by the app, CLI and pill
-opendive/ui_style.py  monochrome palette + bundled Inter font (assets/fonts, SIL OFL)
-opendive/overlay.py   HUD client + Tk fallback HUD
-opendive/audio.py     microphone (sounddevice / arecord / WAV file) + VAD segmentation, partials
-opendive/transcribe.py local faster-whisper / remote ASR, caption + final pipeline
-opendive/transcript.py the Markdown session transcript
-opendive/cli.py       the `opendive` command
-opendive/plugins.py   plugin discovery (without running them), loading, the action registry
-opendive/memory.py    Beta memory (~/.opendive/memory.md)
-opendive/schedule.py  check-ins and schedules (~/.opendive/schedule.json), "are you using the computer"
-opendive/background.py Beta background screen (Xvfb + its own browser profile)
-opendive/update.py    release check, verified download, swap-and-restart
+openskydive/app.py       the desktop app: Run, History, Settings
+openskydive/config.py    saved settings (~/.openskydive/config.json), shared by the app, CLI and pill
+openskydive/ui_style.py  monochrome palette + bundled Inter font (assets/fonts, SIL OFL)
+openskydive/overlay.py   HUD client + Tk fallback HUD
+openskydive/audio.py     microphone (sounddevice / arecord / WAV file) + VAD segmentation, partials
+openskydive/transcribe.py local faster-whisper / remote ASR, caption + final pipeline
+openskydive/transcript.py the Markdown session transcript
+openskydive/cli.py       the `openskydive` command
+openskydive/plugins.py   plugin discovery (without running them), loading, the action registry
+openskydive/memory.py    Beta memory (~/.openskydive/memory.md)
+openskydive/schedule.py  check-ins and schedules (~/.openskydive/schedule.json), "are you using the computer"
+openskydive/background.py Beta background screen (Xvfb + its own browser profile)
+openskydive/update.py    release check, verified download, swap-and-restart
 bench/run.py          desktop / browser / real-site benchmark, dive vs classic
 bench/report.py       result JSON → markdown tables
 bench/web/            the local browser task pages
@@ -577,9 +579,9 @@ tests/                unit tests, per-OS smoke test, sandbox end-to-end test
   - native Wayland support
   - a larger task suite
 
-## OpenDive vs Skydive vs Freefall
+## OpenSkydive vs Skydive vs Freefall
 
-| | OpenDive | OpenAI Skydive | Freefall |
+| | OpenSkydive | OpenAI Skydive | Freefall |
 |---|---|---|---|
 | Open source | Yes (MIT) | No | Yes (MIT) |
 | Platforms | Windows, macOS (Apple silicon), Linux (X11) | OpenAI's desktop app | macOS 14+ (Apple silicon); Windows and Linux in preview |
@@ -593,7 +595,7 @@ tests/                unit tests, per-OS smoke test, sandbox end-to-end test
 **Speed.** Both projects stream actions out of the model, so most of the time is the model's. These figures come from
 different machines, models and measurements, so treat them as a rough guide, not a race result:
 
-| | OpenDive | Freefall (its README) |
+| | OpenSkydive | Freefall (its README) |
 |---|---|---|
 | Time to the first action of a step, with a real model | **0.7 s** median (classic mode) and 1.1 s (dive mode, whose first reply plans more), from the look to the action running, with Claude Haiku via Claude Code, measured on 8 real desktop and browser tasks | **1.2 s** (typing) and 1.7 s (clicking) median, from releasing the talk keys to the action, on an M1 Pro with a simulated app that acknowledges in 20 ms |
 | A whole task | 7.1 s mean over 8 desktop and browser tasks (8/8 done), see [Benchmarks](#benchmarks) | Not published |
@@ -604,12 +606,12 @@ Freefall ourselves: its Linux build is a preview, and our benchmark machine is L
 
 ## FAQ
 
-### What is OpenDive?
+### What is OpenSkydive?
 An open-source AI agent that uses your computer for you. You type or say what you want ("find the cheapest direct
 flight to Malaysia next week"), and it watches the screen and moves the mouse and keyboard to do it, telling you what
 it's doing in a small floating pill.
 
-### Is OpenDive a free alternative to OpenAI Skydive?
+### Is OpenSkydive a free alternative to OpenAI Skydive?
 Yes. It's MIT-licensed, it copies Skydive's main ideas (continuous screen video, acting while the model is still
 answering, voice, Esc Esc to stop, confirmation before risky actions), and it runs on free OpenRouter models or local
 models through Ollama or LM Studio. See [How it works, next to Skydive](#how-it-works-next-to-skydive).
@@ -624,7 +626,7 @@ models are slower and less accurate than Claude or large hosted models.
 
 ### Does it work on Windows, macOS and Linux?
 Yes. Windows 10 and 11, macOS on Apple silicon, and Linux on X11 (Wayland apps work through XWayland). Download the
-`.exe`, `.dmg`, `.deb` or `.AppImage` from [Releases](https://github.com/ReallyFloppyPenguin/OpenDive/releases/latest).
+`.exe`, `.dmg`, `.deb` or `.AppImage` from [Releases](https://github.com/ReallyFloppyPenguin/OpenSkydive/releases/latest).
 
 ### Is it safe to let an AI control my computer?
 It's built so you stay in charge. Moving your mouse pauses it, <kbd>Esc</kbd> <kbd>Esc</kbd> or Stop halts it in about a
@@ -649,11 +651,11 @@ or run things on a schedule.
 
 ## Disclaimer
 
-OpenDive is an independent project. It isn't affiliated with or endorsed by OpenAI.
+OpenSkydive is an independent project. It isn't affiliated with or endorsed by OpenAI.
 "Skydive" is used only to describe the system this project is modelled on.
 
 ## License
 
 MIT
 
-The bundled Inter font (`opendive/assets/fonts`) is © The Inter Project Authors, under the SIL Open Font License 1.1.
+The bundled Inter font (`openskydive/assets/fonts`) is © The Inter Project Authors, under the SIL Open Font License 1.1.

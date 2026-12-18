@@ -1,4 +1,4 @@
-"""opendive: tell your computer what to do, by typing or speaking, and watch it happen."""
+"""openskydive: tell your computer what to do, by typing or speaking, and watch it happen."""
 from __future__ import annotations
 
 import argparse
@@ -30,13 +30,13 @@ def _utf8_streams():
 
 def main(argv=None):
     _utf8_streams()
-    p = argparse.ArgumentParser(prog="opendive", description=__doc__)
+    p = argparse.ArgumentParser(prog="openskydive", description=__doc__)
     p.add_argument("task", nargs="*", help="what to do (omit for interactive mode)")
     p.add_argument("--model", default=None,
                    help=f"policy model: an OpenRouter id (default {DEFAULT_MODEL}; {OMNI_MODEL} with --voice); "
                         "claude-code:<model> for the local Claude Code CLI; or provider:model for openai, "
                         "anthropic, gemini, groq, mistral, together, xai, ollama, lmstudio or local "
-                        "(any OpenAI-compatible server; set its URL with OPENDIVE_LOCAL_URL)")
+                        "(any OpenAI-compatible server; set its URL with OPENSKYDIVE_LOCAL_URL)")
     p.add_argument("--voice", action="store_true", help="listen on the microphone, with live transcription")
     p.add_argument("--no-voice", dest="voice", action="store_false", help="don't listen, even if voice is on in settings")
     p.add_argument("--voice-file", default=None, help="play a 16-bit WAV as if spoken (implies --voice; demos/tests)")
@@ -49,7 +49,7 @@ def main(argv=None):
                    help="seconds of silence that end what you said (default from settings: 1.2)")
     p.add_argument("--language", default=None, help="spoken language code (default: auto-detect)")
     p.add_argument("--asr-model", default=OMNI_MODEL, help="OpenRouter audio model for --transcribe remote")
-    p.add_argument("--transcript", default=None, help="session transcript file (default ~/.opendive/transcripts/<time>.md)")
+    p.add_argument("--transcript", default=None, help="session transcript file (default ~/.openskydive/transcripts/<time>.md)")
     p.add_argument("--no-transcript", action="store_true", help="don't keep a session transcript")
     p.add_argument("--guard-model", default=GUARD_MODEL, help="second-stage safety reviewer ('' to disable)")
     p.add_argument("--speed", choices=SPEEDS, default="default")
@@ -63,7 +63,7 @@ def main(argv=None):
                    help="beta, Linux: work on a private background screen (Xvfb) so you keep yours")
     p.add_argument("--no-background", dest="background", action="store_false")
     p.add_argument("--memory", dest="memory", action="store_true", default=None,
-                   help="beta: remember facts about you between sessions (~/.opendive/memory.md)")
+                   help="beta: remember facts about you between sessions (~/.openskydive/memory.md)")
     p.add_argument("--no-memory", dest="memory", action="store_false")
     p.add_argument("--no-plugins", dest="plugins", action="store_false", default=True,
                    help="don't load plugins (turn them on in Settings, Plugins)")
@@ -185,11 +185,11 @@ def main(argv=None):
         reg = _plugins.Registry([pl for pl in loaded if not pl.error])
         for pl in loaded:
             if pl.error:
-                print(f"opendive · plugin {pl.name} didn't load: {pl.error}", file=sys.stderr)
+                print(f"openskydive · plugin {pl.name} didn't load: {pl.error}", file=sys.stderr)
         for msg in reg.skipped:
-            print(f"opendive · {msg}", file=sys.stderr)
+            print(f"openskydive · {msg}", file=sys.stderr)
         if reg:
-            print(f"opendive · plugins: {', '.join(sorted(reg.actions))}", file=sys.stderr)
+            print(f"openskydive · plugins: {', '.join(sorted(reg.actions))}", file=sys.stderr)
     agent = Agent(client, stream, ex, ov, settings, inbox, reviewer=reviewer, asr=asr,
                   audio_native=audio_native and args.voice and transcriber is None, trace_dir=args.trace,
                   transcript=transcript, idle_state="listening" if args.voice else "ready",
@@ -260,7 +260,7 @@ def main(argv=None):
             quit_now()                            # /quit or the app closed our input: leave promptly
         threading.Thread(target=read_stdin, daemon=True).start()
         if interactive:
-            print(f"opendive · {model} · {args.mode}/{args.speed} · type a request (Esc Esc stops, Ctrl+C quits)")
+            print(f"openskydive · {model} · {args.mode}/{args.speed} · type a request (Esc Esc stops, Ctrl+C quits)")
 
     task = " ".join(args.task) or None
     try:

@@ -1,11 +1,11 @@
-"""Entry point for the packaged OpenDive binaries (PyInstaller).
+"""Entry point for the packaged OpenSkydive binaries (PyInstaller).
 
 A frozen app has no Python interpreter to run `-m module`, but the app starts its agent
-(`-m opendive.cli`) and the pill (`-m opendive.overlay_qt`) as child processes of
+(`-m openskydive.cli`) and the pill (`-m openskydive.overlay_qt`) as child processes of
 sys.executable. This entry handles those, so one binary is the app, the CLI and the pill:
 
-    OpenDive                    the app
-    OpenDive -m opendive.cli …  the agent (also: OpenDive cli …)
+    OpenSkydive                    the app
+    OpenSkydive -m openskydive.cli …  the agent (also: OpenSkydive cli …)
 """
 import multiprocessing
 import runpy
@@ -35,20 +35,20 @@ def main():
             s.reconfigure(encoding="utf-8", errors="replace")
         except Exception:
             pass
-    if len(args) == 3 and args[0] == "--finish-update":     # see opendive/update.py
-        from opendive.update import finish
+    if len(args) == 3 and args[0] == "--finish-update":     # see openskydive/update.py
+        from openskydive.update import finish
         finish(args[1], args[2])
         return
-    if len(args) >= 2 and args[0] == "-m" and args[1].startswith("opendive."):
+    if len(args) >= 2 and args[0] == "-m" and args[1].startswith("openskydive."):
         sys.argv = [sys.argv[0], *args[2:]]
         _console_mode(lambda: runpy.run_module(args[1], run_name="__main__", alter_sys=True))
         return
     if args and args[0] == "cli":
         sys.argv = [sys.argv[0], *args[1:]]
-        from opendive.cli import main as cli
+        from openskydive.cli import main as cli
         _console_mode(lambda: sys.exit(cli()))
         return
-    from opendive.app import main as app
+    from openskydive.app import main as app
     app()
 
 

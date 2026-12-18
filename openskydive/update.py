@@ -5,9 +5,9 @@ check it against the release's SHA256SUMS.txt, unpack it next to the current ins
 restart. The swap is done by the *new* binary after the old one exits (a running Windows
 program can't replace its own files):
 
-    OpenDive.update/…/OpenDive --finish-update <install dir> <old pid>
+    OpenSkydive.update/…/OpenSkydive --finish-update <install dir> <old pid>
         waits for the old app to exit, replaces the install dir with the new files,
-        starts the updated app, which then deletes OpenDive.update.
+        starts the updated app, which then deletes OpenSkydive.update.
 
 From source (a git checkout): `git pull --ff-only` when the working tree is clean.
 """
@@ -26,9 +26,9 @@ from pathlib import Path
 
 from . import __version__
 
-REPO = "ReallyFloppyPenguin/OpenDive"
+REPO = "ReallyFloppyPenguin/OpenSkydive"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
-STAGING = "OpenDive.update"
+STAGING = "OpenSkydive.update"
 
 
 def frozen() -> bool:
@@ -144,17 +144,21 @@ def _safe_extract(archive: Path, dest: Path):
 
 
 def _new_exe(root: Path) -> Path:
-    """The OpenDive executable inside an unpacked release."""
-    names = ["OpenDive.exe"] if sys.platform == "win32" else ["OpenDive"]
-    for p in sorted(root.rglob("*")):
-        if p.name in names and p.is_file() and (sys.platform != "darwin" or p.parent.name == "MacOS"):
-            return p
-    raise RuntimeError("the downloaded update has no OpenDive program in it")
+    """The OpenSkydive executable inside an unpacked release."""
+    names = (["OpenSkydive.exe", "OpenDive.exe"] if sys.platform == "win32"
+             else ["OpenSkydive", "OpenDive"])                # OpenDive: the name before the rename
+    found = [p for p in sorted(root.rglob("*")) if p.name in names and p.is_file()
+             and (sys.platform != "darwin" or p.parent.name == "MacOS")]
+    for n in names:                                           # prefer the current name
+        for p in found:
+            if p.name == n:
+                return p
+    raise RuntimeError("the downloaded update has no OpenSkydive program in it")
 
 
 def _new_root(exe: Path) -> Path:
     if sys.platform == "darwin":
-        return exe.parent.parent.parent              # …/OpenDive.app/Contents/MacOS/OpenDive
+        return exe.parent.parent.parent              # …/OpenSkydive.app/Contents/MacOS/OpenSkydive
     return exe.parent
 
 

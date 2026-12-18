@@ -1,4 +1,4 @@
-"""The Qt HUD ("the pill"): OpenDive's on-screen UI. Falls back to the Tk HUD in overlay.py.
+"""The Qt HUD ("the pill"): OpenSkydive's on-screen UI. Falls back to the Tk HUD in overlay.py.
 
 Monochrome and quiet: a small black pill with one glyph per state (never colour alone),
 the current action, and a Stop button. It grows into a card for a question (answer options
@@ -13,7 +13,7 @@ JSON-lines protocol on stdin (the same as overlay.py):
   {"op":"level","v":0.6}   {"op":"ring","x":500,"y":300}   {"op":"you","text":"…"} (never shown)
 Writes to stdout: "stop", "answer <json string>", "geom x y w h", "opts [[x,y,w,h],…]".
 
-Demo:  python -m opendive.overlay_qt --demo
+Demo:  python -m openskydive.overlay_qt --demo
 """
 from __future__ import annotations
 
@@ -81,7 +81,7 @@ def _has_compositor() -> bool:
     """Per-pixel alpha needs a compositing manager on X11; otherwise use shape masks."""
     if QGuiApplication.platformName() != "xcb":
         return True
-    if os.environ.get("OPENDIVE_NO_COMPOSITOR"):
+    if os.environ.get("OPENSKYDIVE_NO_COMPOSITOR"):
         return False
     try:
         from Xlib import display

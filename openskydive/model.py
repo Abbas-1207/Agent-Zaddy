@@ -42,8 +42,8 @@ def split_model(model: str) -> tuple[str, str]:
 
 
 def provider_url(provider: str) -> str:
-    """Base URL, overridable per provider (OPENDIVE_<P>_URL or the app's saved server URL)."""
-    env = os.environ.get(f"OPENDIVE_{provider.upper()}_URL")
+    """Base URL, overridable per provider (OPENSKYDIVE_<P>_URL or the app's saved server URL)."""
+    env = os.environ.get(f"OPENSKYDIVE_{provider.upper()}_URL")
     if env:
         return env.rstrip("/")
     try:
@@ -121,7 +121,7 @@ class Client:
     def _headers(self):
         h = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
         if self.openrouter:
-            h.update({"X-Title": "opendive", "HTTP-Referer": "https://github.com/ReallyFloppyPenguin/OpenDive"})
+            h.update({"X-Title": "openskydive", "HTTP-Referer": "https://github.com/ReallyFloppyPenguin/OpenSkydive"})
         return h
 
     def stream_text(self, messages, should_abort=lambda: False) -> Iterator[str]:
@@ -234,7 +234,7 @@ class ClaudeCodeClient:
             raise ModelError("claude CLI not found on PATH")
         self.model = f"claude-code:{model}"
         self.cli_model = model
-        self.cwd = cwd or tempfile.mkdtemp(prefix="opendive-cc-")
+        self.cwd = cwd or tempfile.mkdtemp(prefix="openskydive-cc-")
         self.proc = None
         self._system = None
         self._events = None

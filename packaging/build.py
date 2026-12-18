@@ -1,6 +1,6 @@
-"""Build the OpenDive binary for this OS with PyInstaller, and pack it for a GitHub release.
+"""Build the OpenSkydive binary for this OS with PyInstaller, and pack it for a GitHub release.
 
-    python packaging/build.py            # -> dist/OpenDive-<version>-<os>-<arch>.(zip|tar.gz)
+    python packaging/build.py            # -> dist/OpenSkydive-<version>-<os>-<arch>.(zip|tar.gz)
 
 One binary is the app, the agent CLI and the pill (see packaging/entry.py). Voice (faster-whisper)
 is included; the Claude Code backend still needs the `claude` CLI on PATH.
@@ -16,34 +16,34 @@ import tarfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-NAME = "OpenDive"
+NAME = "OpenSkydive"
 
 
 def icon_png(out: Path) -> Path:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication([])
-    from opendive.app import app_icon
+    from openskydive.app import app_icon
     app_icon().pixmap(256, 256).save(str(out))
     return out
 
 
 def main():
-    from opendive import __version__ as version
+    from openskydive import __version__ as version
     osname = {"linux": "linux", "win32": "windows", "darwin": "macos"}[sys.platform]
     arch = {"x86_64": "x64", "amd64": "x64", "arm64": "arm64", "aarch64": "arm64"}.get(
         platform.machine().lower(), platform.machine().lower())
     build = ROOT / "build"
     build.mkdir(exist_ok=True)
-    icon = icon_png(build / "opendive.png")
+    icon = icon_png(build / "openskydive.png")
     sep = os.pathsep
     cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--name", NAME,
            "--icon", str(icon), "--windowed", "--onedir",
            "--distpath", str(ROOT / "dist"), "--workpath", str(build / "pyi"), "--specpath", str(build),
-           "--collect-submodules", "opendive", "--collect-data", "opendive",
+           "--collect-submodules", "openskydive", "--collect-data", "openskydive",
            "--collect-submodules", "pynput",
            "--exclude-module", "playwright", "--exclude-module", "pytest",
-           "--add-data", f"{icon}{sep}opendive/assets"]
+           "--add-data", f"{icon}{sep}openskydive/assets"]
     for pkg in ("faster_whisper", "ctranslate2", "_sounddevice_data"):
         try:
             __import__(pkg)
@@ -51,12 +51,20 @@ def main():
         except Exception:
             pass
     if sys.platform == "darwin":
-        cmd += ["--osx-bundle-identifier", "io.github.reallyfloppypenguin.opendive"]
+        cmd += ["--osx-bundle-identifier", "io.github.reallyfloppypenguin.openskydive"]
     cmd.append(str(ROOT / "packaging" / "entry.py"))
     subprocess.run(cmd, check=True, cwd=ROOT)
 
     dist = ROOT / "dist"
     stem = f"{NAME}-{version}-{osname}-{arch}"
+    # OpenSkydive was called OpenDive. Installs from before the rename look for an "OpenDive" program in
+    # the update and start it by that name, so the archive (not the installers) carries a copy named so.
+    if sys.platform == "darwin":
+        exe = dist / f"{NAME}.app" / "Contents" / "MacOS" / NAME
+    else:
+        exe = dist / NAME / (NAME + (".exe" if sys.platform == "win32" else ""))
+    compat = exe.with_name("OpenDive" + exe.suffix)
+    shutil.copy2(exe, compat)
     if sys.platform == "darwin":
         out = dist / f"{stem}.zip"     # ditto keeps the .app's symlinks and permissions
         subprocess.run(["ditto", "-c", "-k", "--keepParent", str(dist / f"{NAME}.app"), str(out)], check=True)
@@ -66,6 +74,7 @@ def main():
         out = dist / f"{stem}.tar.gz"
         with tarfile.open(out, "w:gz") as tar:
             tar.add(dist / NAME, arcname=stem)
+    compat.unlink()
     print(out)
     gh_out = os.environ.get("GITHUB_OUTPUT")
     if gh_out:

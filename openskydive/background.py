@@ -1,7 +1,7 @@
-"""Background mode (beta, Linux): OpenDive works on its own invisible screen.
+"""Background mode (beta, Linux): OpenSkydive works on its own invisible screen.
 
 A private X server (Xvfb) gives the agent a screen, mouse and keyboard of its own, so you
-keep using yours. It browses with its own persistent browser profile (~/.opendive/background/),
+keep using yours. It browses with its own persistent browser profile (~/.openskydive/background/),
 which you can sign in to once with sign_in_browser(): that opens the same profile on your
 screen. The pill stays on your screen, and the app shows a live preview of the background
 screen (preview_path(), refreshed about once a second).
@@ -27,7 +27,7 @@ BROWSERS = ("google-chrome", "google-chrome-stable", "chromium", "chromium-brows
 
 
 def _die_with_parent():
-    """Linux: the X server and browser get SIGTERM if OpenDive dies, even if it's killed outright."""
+    """Linux: the X server and browser get SIGTERM if OpenSkydive dies, even if it's killed outright."""
     try:
         import ctypes
         import signal

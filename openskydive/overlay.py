@@ -1,4 +1,4 @@
-"""OpenDive's on-screen UI (the "HUD"), modelled on Skydive's floating control.
+"""OpenSkydive's on-screen UI (the "HUD"), modelled on Skydive's floating control.
 
   ╭──────────────────────────────────────────────────────────────╮
   │ ◉  ▂▅▇▅▂  "open the browser and search for…"            ■ Stop│
@@ -10,7 +10,7 @@
   * rings that ripple out around every click target (click-through);
   * confirmations turn the pill red with a countdown bar ("Esc to cancel").
 
-It runs as a subprocess (`python -m opendive.overlay`) fed JSON commands on stdin,
+It runs as a subprocess (`python -m openskydive.overlay`) fed JSON commands on stdin,
 so Tk never blocks the agent; it writes "stop" on stdout when Stop is clicked.
 Windows never take keyboard focus: X11 override-redirect + Shape extension
 (rounded, click-through rings); Windows WS_EX_NOACTIVATE + colour-key
@@ -49,9 +49,9 @@ class Overlay:
         env = {**os.environ, "DISPLAY": display} if display else None
         # Prefer the Qt HUD (anti-aliased, translucent, never takes focus); Tk is the fallback.
         import importlib.util
-        want = os.environ.get("OPENDIVE_HUD", "auto")           # auto | qt | tk
+        want = os.environ.get("OPENSKYDIVE_HUD", "auto")           # auto | qt | tk
         use_qt = want == "qt" or (want == "auto" and importlib.util.find_spec("PySide6") is not None)
-        module = "opendive.overlay_qt" if use_qt else "opendive.overlay"
+        module = "openskydive.overlay_qt" if use_qt else "openskydive.overlay"
         self.kind = "qt" if module.endswith("_qt") else "tk"
         try:
             self.proc = subprocess.Popen([sys.executable, "-m", module], stdin=subprocess.PIPE,
@@ -311,7 +311,7 @@ def _serve():  # pragma: no cover - GUI
     f_sub = tkfont.Font(family=fam, size=10)
     f_btn = tkfont.Font(family=fam, size=10, weight="bold")
     text_x = 118
-    main = cv.create_text(text_x, H / 2 - 11, anchor="w", text="OpenDive", fill="#f2f4f8", font=f_main)
+    main = cv.create_text(text_x, H / 2 - 11, anchor="w", text="OpenSkydive", fill="#f2f4f8", font=f_main)
     sub = cv.create_text(text_x, H / 2 + 13, anchor="w", text="Type or speak a request", fill="#9aa3b5", font=f_sub)
     btn_bg = rrect(W - 92, H / 2 - 16, W - 18, H / 2 + 16, 14, fill="#262a36", outline="")
     btn = cv.create_text(W - 55, H / 2, text="■  Stop", fill="#e6e9f0", font=f_btn)

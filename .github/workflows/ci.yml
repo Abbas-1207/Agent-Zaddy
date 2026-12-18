@@ -35,7 +35,7 @@ jobs:
         run: xvfb-run -a -s "-screen 0 1024x700x24" python tests/e2e_sandbox.py
       - name: End-to-end harness (Linux) with the Tk fallback HUD
         if: runner.os == 'Linux'
-        run: OPENDIVE_HUD=tk xvfb-run -a -s "-screen 0 1024x700x24" python tests/e2e_sandbox.py
+        run: OPENSKYDIVE_HUD=tk xvfb-run -a -s "-screen 0 1024x700x24" python tests/e2e_sandbox.py
 
       - name: Smoke test (Windows / macOS) - real capture, mouse, keyboard
         if: runner.os != 'Linux'

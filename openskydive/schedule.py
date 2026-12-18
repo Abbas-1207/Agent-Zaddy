@@ -7,9 +7,9 @@ Two kinds, both set by the agent itself when you ask for them:
             (a fresh look, with the note). Like a person saying "I'll check again in 10 minutes".
   schedule  {"a":"schedule","text":"check my calendar for today","at":"09:00","every":"day"}
             {"a":"schedule","text":"check the inbox for a reply from Sam","in":1800,"every":3600}
-            A request that runs at a time, once or repeating. Saved in ~/.opendive/schedule.json,
-            so it survives restarts; it fires while an OpenDive session is open (the app, or
-            `opendive -i`). You can list and remove them in the app (Settings → Beta).
+            A request that runs at a time, once or repeating. Saved in ~/.openskydive/schedule.json,
+            so it survives restarts; it fires while an OpenSkydive session is open (the app, or
+            `openskydive -i`). You can list and remove them in the app (Settings → Beta).
 """
 from __future__ import annotations
 
@@ -94,7 +94,7 @@ def due(now: float | None = None) -> list[dict]:
             fired.append(i)
             if i.get("every"):
                 n = i["next"]
-                while n <= now:                  # skip runs missed while OpenDive was closed
+                while n <= now:                  # skip runs missed while OpenSkydive was closed
                     n += i["every"]
                 keep.append({**i, "next": n})
         else:
@@ -121,7 +121,7 @@ def clock(epoch: float) -> str:
 def user_busy(enabled: bool, background: bool, last_activity: float, idle_needed: float = 60.0,
               now: float | None = None) -> bool:
     """Should a timed run wait? Yes while the user has used the mouse or keyboard in the last
-    `idle_needed` s, unless that's switched off or OpenDive works on its own (background) screen."""
+    `idle_needed` s, unless that's switched off or OpenSkydive works on its own (background) screen."""
     if not enabled or background:
         return False
     return (now if now is not None else time.monotonic()) - last_activity < idle_needed

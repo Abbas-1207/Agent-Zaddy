@@ -1,4 +1,4 @@
-<!-- Thanks for contributing to OpenDive! Keep what applies, delete the rest. -->
+<!-- Thanks for contributing to OpenSkydive! Keep what applies, delete the rest. -->
 
 ## What and why
 
@@ -20,7 +20,7 @@
 
 ## Safety
 
-OpenDive drives a real mouse and keyboard, so please check:
+OpenSkydive drives a real mouse and keyboard, so please check:
 
 - [ ] Stop still works: the pill's Stop button and Esc Esc
 - [ ] The confirmation countdown (and Esc to cancel) still guards Send / Submit / Buy-style actions
