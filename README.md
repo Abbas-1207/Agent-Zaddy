@@ -63,7 +63,14 @@ $ opendive --model claude-code:haiku "there's an update prompt on screen, instal
 > ⚠️ OpenDive drives your **real** mouse and keyboard. Try it in the sandbox first (see [Quick start](#quick-start)).
 > Keep <kbd>Esc</kbd> <kbd>Esc</kbd> in mind.
 
-## Quick start
+## Download
+
+Get the app for Windows, macOS (Apple silicon) or Linux from
+[**Releases**](https://github.com/ReallyFloppyPenguin/OpenDive/releases/latest). Unpack it and open **OpenDive**.
+No Python is needed. The builds aren't signed yet, so the release notes explain the first-run prompts.
+The first run walks you through it and offers a sample task: *"Star the opendive repo on github"*.
+
+## Quick start (from source)
 
 Requirements: Python ≥ 3.11 and [uv](https://docs.astral.sh/uv/) (or plain pip).
 Linux needs an X11 session.
@@ -451,6 +458,7 @@ opendive/cli.py       the `opendive` command
 bench/run.py          desktop / browser / real-site benchmark, dive vs classic
 bench/report.py       result JSON → markdown tables
 bench/web/            the local browser task pages
+packaging/            PyInstaller entry point and build script for the release binaries
 tests/                unit tests, per-OS smoke test, sandbox end-to-end test
 .github/workflows/    CI on Linux, Windows and macOS
 ```
