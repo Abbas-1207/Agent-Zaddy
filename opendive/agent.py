@@ -248,9 +248,9 @@ class Agent:
 
     def _user_busy(self) -> bool:
         """Is the user using this computer? (Timed runs wait for them; background mode needn't.)"""
-        if not self.defer_when_busy or self.background is not None:
-            return False
-        return time.monotonic() - getattr(self.x, "user_activity_t", 0.0) < self.idle_needed
+        from .schedule import user_busy
+        return user_busy(self.defer_when_busy, self.background is not None,
+                         getattr(self.x, "user_activity_t", 0.0), self.idle_needed)
 
     def _extra_actions(self) -> str:
         out = ""

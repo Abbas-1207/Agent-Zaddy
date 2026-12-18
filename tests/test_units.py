@@ -76,19 +76,12 @@ def test_schedule_due_once_and_repeating(tmp_path, monkeypatch):
 
 
 def test_timed_runs_wait_while_user_is_active():
-    import time
-    from types import SimpleNamespace
-    from opendive.agent import Agent
-    a = SimpleNamespace(defer_when_busy=True, background=None, idle_needed=60.0,
-                        x=SimpleNamespace(user_activity_t=time.monotonic() - 5))
-    assert Agent._user_busy(a)                        # typed 5 s ago: wait
-    a.x.user_activity_t = time.monotonic() - 120
-    assert not Agent._user_busy(a)                    # away for 2 min: go
-    a.x.user_activity_t = time.monotonic()
-    a.background = object()
-    assert not Agent._user_busy(a)                    # background mode doesn't touch their screen
-    a.background, a.defer_when_busy = None, False
-    assert not Agent._user_busy(a)                    # option off
+    from opendive.schedule import user_busy
+    now = 1000.0
+    assert user_busy(True, False, now - 5, 60, now)          # typed 5 s ago: wait
+    assert not user_busy(True, False, now - 120, 60, now)    # away for 2 min: go
+    assert not user_busy(True, True, now, 60, now)           # background mode doesn't touch their screen
+    assert not user_busy(False, False, now, 60, now)         # option off
 
 
 def test_updater_versions_and_safe_unpack(tmp_path):
