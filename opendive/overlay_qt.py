@@ -27,7 +27,7 @@ import time
 from PySide6.QtCore import (QEasingCurve, QPoint, QEvent, QObject, QPointF, QRect, QRectF, Qt, QTimer, QUrl,
                             QVariantAnimation, Signal)
 from PySide6.QtGui import (QAbstractTextDocumentLayout, QRadialGradient, QColor, QDesktopServices, QFontMetrics, QGuiApplication,
-                           QPainter, QPainterPath, QPalette, QPen, QRegion, QTextDocument)
+                           QImage, QLinearGradient, QPainter, QPainterPath, QPalette, QPen, QRegion, QTextDocument)
 from PySide6.QtWidgets import QApplication, QLineEdit, QToolTip, QWidget
 
 from . import config
@@ -120,6 +120,7 @@ class Hud(QWidget):
         self.hover = None
         self.t0 = time.monotonic()
         self.expanded, self.body, self.options = False, "", []
+        self.scroll_y = 0.0                  # how far a long card body is scrolled (wheel)
         self.opt_rects: list[QRectF] = []
         self.body_rect = QRectF()
         self.drag_off, self.drag_moved = None, False
@@ -293,6 +294,7 @@ class Hud(QWidget):
 
     def _expand(self, body: str, options=()):
         self.expanded, self.body, self.options = True, body, list(options)
+        self.scroll_y = 0.0
         self.doc.setMarkdown(body)
         self._style_doc()
         self._relayout()
@@ -409,8 +411,24 @@ class Hud(QWidget):
     # ---------------------------------------------------------------- input
     def _link_at(self, pos) -> str:
         if self.expanded and self.body_rect.contains(pos):
-            return self.doc.documentLayout().anchorAt(pos - self.body_rect.topLeft())
+            return self.doc.documentLayout().anchorAt(pos - self.body_rect.topLeft() + QPointF(0, self.scroll_y))
         return ""
+
+    def max_scroll(self) -> float:
+        if not self.expanded:
+            return 0.0
+        return max(0.0, self.doc.size().height() - self.body_rect.height())
+
+    def wheelEvent(self, e):
+        """Scroll a long card (a summary taller than the screen allows)."""
+        top = self.max_scroll()
+        if top <= 0:
+            e.ignore()
+            return
+        dy = e.pixelDelta().y() or e.angleDelta().y() / 120 * 48     # touchpads give pixels, wheels notches
+        self.scroll_y = max(0.0, min(top, self.scroll_y - dy))
+        self.update()
+        e.accept()
 
     def _hit(self, pos):
         if self.btn.adjusted(-6, -6, 6, 6).contains(pos):
@@ -584,15 +602,43 @@ class Hud(QWidget):
             p.setPen(TEXT_2)
             p.drawText(QRectF(tx, pill.top(), maxw, H), Qt.AlignVCenter | Qt.AlignLeft, LABELS[st].upper())
             if not self._anim or self._anim.state() != QVariantAnimation.Running:
-                p.save()
-                p.translate(self.body_rect.topLeft())
+                top = self.max_scroll()
+                self.scroll_y = min(self.scroll_y, top)
+                br = self.body_rect
+                dpr = self.devicePixelRatioF()
+                layer = QImage(int(br.width() * dpr) + 1, int(br.height() * dpr) + 1,
+                               QImage.Format_ARGB32_Premultiplied)
+                layer.setDevicePixelRatio(dpr)
+                layer.fill(Qt.transparent)
+                lp = QPainter(layer)
+                lp.setRenderHint(QPainter.Antialiasing)
+                lp.setRenderHint(QPainter.TextAntialiasing)
+                lp.translate(0, -self.scroll_y)
                 ctx = QAbstractTextDocumentLayout.PaintContext()
                 ctx.palette.setColor(QPalette.Text, TEXT)
                 ctx.palette.setColor(QPalette.Link, QColor("#FFFFFF"))
-                ctx.clip = QRectF(0, 0, self.body_rect.width(), self.body_rect.height())
-                p.setClipRect(ctx.clip)
-                self.doc.documentLayout().draw(p, ctx)
-                p.restore()
+                ctx.clip = QRectF(0, self.scroll_y, br.width(), br.height())
+                self.doc.documentLayout().draw(lp, ctx)
+                lp.resetTransform()
+                if top > 0:                   # fade the text out where it continues above or below
+                    lp.setCompositionMode(QPainter.CompositionMode_DestinationIn)
+                    g = QLinearGradient(0, 0, 0, br.height())
+                    edge = min(0.5, 26.0 / max(1.0, br.height()))
+                    g.setColorAt(0.0, QColor(0, 0, 0, 0 if self.scroll_y > 1 else 255))
+                    g.setColorAt(edge, QColor(0, 0, 0, 255))
+                    g.setColorAt(1.0 - edge, QColor(0, 0, 0, 255))
+                    g.setColorAt(1.0, QColor(0, 0, 0, 0 if self.scroll_y < top - 1 else 255))
+                    lp.fillRect(QRectF(0, 0, br.width(), br.height()), g)
+                lp.end()
+                p.drawImage(br.topLeft(), layer)
+                if top > 0:                   # and a slim scroll bar
+                    thumb_h = max(24.0, br.height() * br.height() / (br.height() + top))
+                    ty = br.top() + (br.height() - thumb_h) * (self.scroll_y / top)
+                    p.setPen(Qt.NoPen)
+                    p.setBrush(QColor(255, 255, 255, 30))
+                    p.drawRoundedRect(QRectF(br.right() + 6, br.top(), 3, br.height()), 1.5, 1.5)
+                    p.setBrush(QColor(255, 255, 255, 150))
+                    p.drawRoundedRect(QRectF(br.right() + 6, ty, 3, thumb_h), 1.5, 1.5)
                 p.setFont(self.f_chip)
                 for i, (o, rr) in enumerate(zip(self.options, self.opt_rects)):
                     hov = self.hover == ("opt", i)

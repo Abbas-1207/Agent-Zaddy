@@ -316,3 +316,34 @@ def test_vad_keeps_soft_endings_and_short_pauses():
     assert len(utts) == 1                                   # the 0.9 s pause didn't split it
     seconds = (len(utts[0][1]) - 44) / 2 / RATE
     assert seconds > 3.0                                    # loud + soft tail + pause + loud all kept
+
+
+def test_pill_done_card_scrolls_long_summaries():
+    pytest.importorskip("PySide6")
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtCore import QPoint, QPointF, Qt
+    from PySide6.QtGui import QWheelEvent
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from opendive.overlay_qt import Hud
+    hud = Hud(composited=True, settings={"reduce_motion": True, "remember_position": False})
+    long = "\n".join(f"- item {i}: a fairly long line of summary text to wrap" for i in range(80))
+    hud.handle({"op": "state", "state": "done", "text": "**Found 80 things**\n\n" + long})
+    app.processEvents()
+    assert hud.expanded and hud.max_scroll() > 0
+
+    def wheel(notches):
+        pos = hud.body_rect.center()
+        ev = QWheelEvent(pos, hud.mapToGlobal(pos), QPoint(0, 0), QPoint(0, 120 * notches), Qt.NoButton,
+                         Qt.NoModifier, Qt.NoScrollPhase, False)
+        hud.wheelEvent(ev)
+
+    wheel(-3)
+    assert hud.scroll_y > 0                         # scrolled down
+    for _ in range(200):
+        wheel(-3)
+    assert hud.scroll_y == pytest.approx(hud.max_scroll())   # stops at the end
+    for _ in range(200):
+        wheel(3)
+    assert hud.scroll_y == 0                        # and at the top
+    hud.close()
