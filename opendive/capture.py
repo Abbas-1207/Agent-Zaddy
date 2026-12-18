@@ -50,6 +50,8 @@ class ScreenStream:
         self.last_significant_t = 0.0         # last change bigger than a caret/spinner
         self.significant_frac = 0.002         # fraction of (subsampled) pixels that must change
         self._want = threading.Event()        # someone needs a fresh frame right now
+        self._hurry_until = 0.0               # grab fast while someone waits for the screen
+        self.hurry_fps = 25.0
         self._ignore: dict = {}               # key -> ((x, y, w, h) screen rect, expiry or None)
         self._prev_cmp = None
         self.screen_w = self.screen_h = 0
@@ -138,9 +140,19 @@ class ScreenStream:
                     self._prev = bgra
                     last_forced = t0
                 self._ready.set()
-                self._want.wait(max(0.0, period - (time.monotonic() - t0)))
+                # While the agent waits for the screen to settle, grab fast: settle detection is
+                # only as precise as the capture period (250 ms at 4 fps on every single look).
+                p = 1.0 / self.hurry_fps if time.monotonic() < self._hurry_until else period
+                self._want.wait(max(0.0, p - (time.monotonic() - t0)))
 
     # -- consumers -------------------------------------------------------
+    def hurry(self, seconds: float):
+        """Capture at hurry_fps for the next `seconds` (0 ends it): someone is waiting on the screen."""
+        was = time.monotonic() < self._hurry_until
+        self._hurry_until = time.monotonic() + seconds if seconds > 0 else 0.0
+        if seconds > 0 and not was:
+            self._want.set()                  # wake the capture thread out of its slow sleep
+
     def latest(self) -> Frame:
         with self._lock:
             return self.frames[-1]
@@ -172,22 +184,30 @@ class ScreenStream:
 
     def wait_for_change(self, after: float, timeout: float) -> bool:
         end = time.monotonic() + timeout
-        while time.monotonic() < end:
-            with self._lock:
-                if self.frames and self.frames[-1].t > after:
-                    return True
-            time.sleep(0.03)
-        return False
+        self.hurry(timeout)
+        try:
+            while time.monotonic() < end:
+                with self._lock:
+                    if self.frames and self.frames[-1].t > after:
+                        return True
+                time.sleep(0.01)
+            return False
+        finally:
+            self.hurry(0)
 
     def wait_significant(self, after: float, timeout: float, abort=lambda: False) -> bool:
         """Wait for a significant change to *start* after `after` (e.g. a page beginning
         to paint after Enter). Returns False if none came within `timeout`."""
         end = time.monotonic() + timeout
-        while time.monotonic() < end and not abort():
-            if self.last_significant_t > after:
-                return True
-            time.sleep(0.02)
-        return False
+        self.hurry(timeout)
+        try:
+            while time.monotonic() < end and not abort():
+                if self.last_significant_t > after:
+                    return True
+                time.sleep(0.01)
+            return False
+        finally:
+            self.hurry(0)
 
     def wait_settled(self, quiet: float = 0.35, timeout: float = 3.0, abort=lambda: False):
         """Return once the screen has been unchanged for `quiet` seconds *counted from now*.
@@ -197,11 +217,15 @@ class ScreenStream:
         would otherwise return at once and hand the model a stale screen."""
         start = time.monotonic()
         end = start + timeout
-        while time.monotonic() < end and not abort():
-            last = max(self.last_significant_t, start)
-            if time.monotonic() - last >= quiet:
-                return
-            time.sleep(0.03)
+        self.hurry(timeout)
+        try:
+            while time.monotonic() < end and not abort():
+                last = max(self.last_significant_t, start)
+                if time.monotonic() - last >= quiet:
+                    return
+                time.sleep(0.01)
+        finally:
+            self.hurry(0)
 
     def to_screen(self, x: float, y: float) -> tuple[int, int]:
         return (round(x * self.scale) + self.offset[0], round(y * self.scale) + self.offset[1])

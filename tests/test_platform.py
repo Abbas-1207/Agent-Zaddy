@@ -1,8 +1,10 @@
 """Cross-platform unit tests: run on Linux, Windows and macOS CI without a screen or mic."""
+import os
 import queue
 import threading
 
 import numpy as np
+import pytest
 
 from opendive import guard, platform as plat
 from opendive.audio import CHUNK, RATE, Mic
@@ -166,6 +168,7 @@ def test_app_and_pill_remember_between_opens(tmp_path, monkeypatch):
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication([])
     from opendive import app as A, config
+    config.update(app={"onboarded": True})
     w = A.Main()
     w.show()
     w.resize(780, 560)
@@ -197,3 +200,97 @@ def test_app_and_pill_remember_between_opens(tmp_path, monkeypatch):
     hud2 = Hud(composited=True)
     assert hud2.geometry().topLeft() == moved
     hud2.close()
+
+
+def test_toggle_stays_in_place_when_flipped():
+    # The switch's animated property was once called "pos", which is QWidget's position:
+    # flipping it slid the whole switch to (0, 0), on top of its own label.
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+    from PySide6.QtTest import QTest
+    from opendive.app import SettingRow, Toggle
+    app = QApplication.instance() or QApplication([])
+    t = Toggle(True, "x")
+    row = SettingRow("Listen when the app opens", "Start listening right away.", t)
+    row.resize(700, 80)
+    row.show()
+    QTest.qWait(50)
+    before = t.geometry()
+    t.setChecked(False)
+    QTest.qWait(300)
+    t.setChecked(True)
+    QTest.qWait(300)
+    assert t.geometry() == before
+    row.close()
+
+
+def test_mic_reopens_after_host_error(monkeypatch):
+    # PortAudio/ALSA can fail a read mid-session ("Unanticipated host error"): the mic must reopen.
+    try:
+        import sounddevice as sd
+    except (ImportError, OSError):          # no PortAudio on this machine
+        pytest.skip("sounddevice unavailable")
+    from opendive import audio
+    opened = []
+
+    class FakeStream:
+        def __init__(self, **kw):
+            opened.append(kw)
+            self.n = 0
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self, n):
+            self.n += 1
+            if len(opened) == 1 and self.n == 3:
+                raise sd.PortAudioError("Unanticipated host error", -9999)
+            return bytes(2 * n), False
+
+    monkeypatch.setattr(sd, "RawInputStream", FakeStream)
+    mic = audio.Mic(queue.Queue())
+    assert mic.backend == "sounddevice"
+    got = 0
+    for _ in mic._chunks():
+        got += 1
+        if got == 10:
+            mic.stop()
+    assert len(opened) == 2 and got == 10
+
+
+def test_onboarding_on_first_open_then_sample_task(tmp_path, monkeypatch):
+    pytest.importorskip("PySide6")
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setenv("OPENDIVE_HOME", str(tmp_path))
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from opendive import app as A, config
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    w0 = A.Main()                                  # no key yet: "Try it" leads to Settings instead
+    for _ in range(2):
+        w0.welcome.next.click()
+    assert w0.welcome.next.text() == "Add a key"
+    w0.welcome.next.click()
+    assert w0.pages.currentWidget() is w0.settings
+    assert w0.run.prompt.toPlainText().startswith("Star the opendive repo")
+    w0.close()
+    config.update(model="ollama:llava", app={"onboarded": False})    # a local model needs no key
+    w = A.Main()
+    w.show()
+    assert w.pages.currentWidget() is w.welcome and not w.side.isVisible()
+    started = []
+    monkeypatch.setattr(w.run, "start", lambda: started.append(w.run.prompt.toPlainText()))
+    w.welcome.next.click()
+    w.welcome.next.click()
+    assert w.welcome.next.text() == "Try it"
+    w.welcome.next.click()
+    assert started and started[0].startswith("Star the opendive repo on github")
+    assert w.pages.currentWidget() is w.run and w.side.isVisible()
+    assert config.load()["app"]["onboarded"] is True
+    w.close()
+    w2 = A.Main()                                  # shown once only
+    assert w2.pages.currentWidget() is not w2.welcome
+    w2.close()

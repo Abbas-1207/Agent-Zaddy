@@ -92,6 +92,17 @@ class Client:
         self.http = httpx.Client(timeout=httpx.Timeout(timeout, connect=10))
         self.ttft: list[float] = []   # time-to-first-token stats
 
+    def warm(self, system: str = ""):
+        """Open the HTTPS connection in the background, so the first request skips the handshake."""
+        import threading
+
+        def go():
+            try:
+                self.http.head(self.base, timeout=5)
+            except Exception:
+                pass
+        threading.Thread(target=go, daemon=True).start()
+
     def _body(self, messages, stream: bool, max_tokens: int | None = None):
         body = {"model": self.api_model, "messages": messages, "stream": stream,
                 **({"models": [self.api_model, *self.fallbacks]} if self.fallbacks else {}),
@@ -228,6 +239,7 @@ class ClaudeCodeClient:
         self._system = None
         self._events = None
         self._busy = False          # a turn whose result we have not consumed yet
+        self._turns = 0
         self.ttft: list[float] = []
         self.served_by: dict[str, int] = {}
 
@@ -236,7 +248,7 @@ class ClaudeCodeClient:
         import queue
         import subprocess
         import threading
-        self.close()
+        self.close(wait=False)
         cmd = [self.exe, "-p", "--input-format", "stream-json", "--output-format", "stream-json",
                "--include-partial-messages", "--verbose", "--model", self.cli_model, "--tools", "",
                "--strict-mcp-config", "--no-session-persistence", "--setting-sources", "",
@@ -247,6 +259,7 @@ class ClaudeCodeClient:
         self._system = system
         self._events = queue.Queue()
         self._busy = False
+        self._turns = 0             # turns sent to this process (0: booted ahead, still fresh)
         q, out = self._events, self.proc.stdout
 
         def pump():
@@ -258,13 +271,26 @@ class ClaudeCodeClient:
             q.put(None)
         threading.Thread(target=pump, daemon=True).start()
 
-    def close(self):
+    def warm(self, system: str):
+        """Boot the CLI now (about a second) so the first request doesn't wait for it."""
+        if self.proc is None or self.proc.poll() is not None or system != self._system or self._turns:
+            self._start(system)
+
+    def close(self, wait: bool = True):
         if self.proc and self.proc.poll() is None:
-            try:
-                self.proc.stdin.close()
-                self.proc.wait(5)
-            except Exception:
-                self.proc.kill()
+            proc = self.proc
+
+            def reap():               # in the background: a new process needn't wait for the old one
+                try:
+                    proc.stdin.close()
+                    proc.wait(5)
+                except Exception:
+                    proc.kill()
+            if wait:
+                reap()
+            else:
+                import threading
+                threading.Thread(target=reap, daemon=True).start()
         self.proc = None
 
     def _next(self, timeout=120):
@@ -304,10 +330,12 @@ class ClaudeCodeClient:
     def stream_text(self, messages, should_abort=lambda: False):
         system = messages[0]["content"] if messages and messages[0]["role"] == "system" else ""
         fresh = len(messages) <= 2          # no history: a new conversation
-        if fresh or self.proc is None or self.proc.poll() is not None or system != self._system:
+        if (fresh and self._turns) or self.proc is None or self.proc.poll() is not None \
+                or system != self._system:
             self._start(system)
         else:
             self._drain()
+        self._turns += 1
         t0 = time.monotonic()
         msg = {"type": "user", "message": {"role": "user", "content": self._to_blocks(messages[-1]["content"])}}
         self.proc.stdin.write(json.dumps(msg) + "\n")

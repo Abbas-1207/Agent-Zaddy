@@ -86,6 +86,10 @@ def qss() -> str:
     QLabel#h1 {{ font-size: 17pt; font-weight: 600; letter-spacing: -0.4px; }}
     QLabel#h2 {{ font-size: 8.5pt; font-weight: 650; color: {GREY_500}; letter-spacing: 0.8px; }}
     QLabel#muted {{ color: {GREY_500}; }}
+    QFrame#sample {{ border: 1px solid {GREY_200}; border-radius: 12px; background: {PAPER}; }}
+    QPushButton#link {{ background: transparent; border: none; color: {GREY_500}; padding: 8px 4px; }}
+    QPushButton#link:hover {{ color: {INK}; text-decoration: underline; }}
+    QPushButton#link:focus {{ outline: none; color: {INK}; text-decoration: underline; }}
     QLabel#hint {{ color: {GREY_500}; font-size: 9pt; }}
     QLabel#saved {{ color: {GREY_500}; font-size: 9pt; }}
     QPushButton#nav {{ text-align: left; padding: 8px 12px; border: none; border-radius: 8px; color: {GREY_700};
@@ -164,7 +168,7 @@ class Toggle(QAbstractButton):
         self.setAccessibleName(label)
         self.setFixedSize(40, 24)            # it's drawn at this size: never let a layout squeeze it
         self._pos = 1.0 if checked else 0.0
-        self._anim = QPropertyAnimation(self, b"pos", self)
+        self._anim = QPropertyAnimation(self, b"knob", self)   # not "pos": that is QWidget's position
         self._anim.setDuration(160)
         self._anim.setEasingCurve(QEasingCurve.OutCubic)
         self.toggled.connect(self._go)
@@ -184,7 +188,7 @@ class Toggle(QAbstractButton):
         self._pos = v
         self.update()
 
-    pos = Property(float, _get, _set)
+    knob = Property(float, _get, _set)
 
     def paintEvent(self, _):
         p = QPainter(self)
@@ -978,6 +982,169 @@ class SettingsPage(QWidget):
 
 
 # ------------------------------------------------------------------------------------- window
+SAMPLE_TASK = "Star the opendive repo on github (github.com/ReallyFloppyPenguin/OpenDive)"
+
+
+class WelcomePage(QWidget):
+    """First-run onboarding: what OpenDive does, how you stay in control, a model, a first task."""
+
+    STEPS = 3
+
+    def __init__(self, win):
+        super().__init__()
+        self.setObjectName("page")
+        self.win = win
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(56, 48, 56, 36)
+        lay.setSpacing(0)
+        self.dots = label("", "hint")
+        self.dots.setAccessibleName("Step")
+        lay.addWidget(self.dots)
+        lay.addSpacing(14)
+        self.stack = QStackedWidget()
+        lay.addWidget(self.stack, 1)
+
+        # 1 · what it is ---------------------------------------------------------
+        a = self._step("Welcome to OpenDive",
+                       "Tell it what you want done, by typing or talking. It watches your screen and uses "
+                       "the mouse and keyboard to do it, a few actions at a time.")
+        self._points(a, [
+            ("Watch it work", "A small pill at the top of the screen shows what it's doing."),
+            ("Runs on your computer", "Screens go only to the model you choose. Speech is transcribed locally."),
+            ("Works anywhere on the desktop", "Any app or website, not only a browser."),
+        ])
+        # 2 · staying in control -----------------------------------------------------
+        b = self._step("You're always in control",
+                       "OpenDive shares your mouse and keyboard, so it gives way to you.")
+        self._points(b, [
+            ("Move the mouse to pause", "It waits while you use the computer and carries on when you stop."),
+            ("Esc Esc stops it", "Press Esc twice, anywhere, or click Stop on the pill."),
+            ("Risky clicks wait for you", "Before Send, Submit, Buy or Delete it counts down 3 seconds: "
+                                          "press Esc to cancel."),
+        ])
+        # 3 · model and a first task ------------------------------------------------------
+        c = self._step("Try a first task", "")
+        self.model_line = label("", "muted")
+        self.model_line.setWordWrap(True)
+        c.addWidget(self.model_line)
+        c.addSpacing(18)
+        card = QFrame()
+        card.setObjectName("sample")
+        cl = QVBoxLayout(card)
+        cl.setContentsMargins(18, 16, 18, 16)
+        cl.setSpacing(6)
+        cl.addWidget(label("SAMPLE TASK", "h2"))
+        task = label(f"\u201c{SAMPLE_TASK.split(' (')[0]}\u201d")
+        task.setStyleSheet("font-size: 12pt; font-weight: 600;")
+        task.setWordWrap(True)
+        cl.addWidget(task)
+        cl.addWidget(label("It opens GitHub in your browser and stars OpenDive. If you're not signed in, "
+                           "it asks you to sign in yourself: it never types passwords.", "hint"))
+        cl.itemAt(2).widget().setWordWrap(True)
+        c.addWidget(card)
+        c.addStretch(1)
+
+        nav = QHBoxLayout()
+        self.skip = QPushButton("Skip")
+        self.skip.setObjectName("link")
+        self.skip.setCursor(Qt.PointingHandCursor)
+        self.skip.clicked.connect(self.finish)
+        self.back = QPushButton("Back")
+        self.back.setObjectName("secondary")
+        self.back.setCursor(Qt.PointingHandCursor)
+        self.back.clicked.connect(lambda: self.show_step(self.stack.currentIndex() - 1))
+        self.next = QPushButton("Next")
+        self.next.setObjectName("primary")
+        self.next.setCursor(Qt.PointingHandCursor)
+        self.next.setDefault(True)
+        self.next.clicked.connect(self._next)
+        nav.addWidget(self.skip)
+        nav.addStretch(1)
+        nav.addWidget(self.back)
+        nav.addSpacing(8)
+        nav.addWidget(self.next)
+        lay.addLayout(nav)
+        self.show_step(0)
+
+    def _step(self, title: str, intro: str) -> QVBoxLayout:
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(8)
+        v.addWidget(label(title, "h1"))
+        if intro:
+            t = label(intro, "muted")
+            t.setWordWrap(True)
+            v.addWidget(t)
+        v.addSpacing(18)
+        self.stack.addWidget(w)
+        return v
+
+    @staticmethod
+    def _points(v: QVBoxLayout, items):
+        for head, text in items:
+            row = QVBoxLayout()
+            row.setSpacing(2)
+            h = label(head)
+            h.setStyleSheet("font-weight: 600;")
+            t = label(text, "hint")
+            t.setWordWrap(True)
+            row.addWidget(h)
+            row.addWidget(t)
+            v.addLayout(row)
+            v.addSpacing(14)
+        v.addStretch(1)
+
+    def show_step(self, i: int):
+        i = max(0, min(self.STEPS - 1, i))
+        self.stack.setCurrentIndex(i)
+        self.dots.setText(f"STEP {i + 1} OF {self.STEPS}")
+        self.back.setVisible(i > 0)
+        last = i == self.STEPS - 1
+        self.next.setText("Try it" if last else "Next")
+        self.skip.setText("Not now" if last else "Skip")
+        if last:
+            text, self.ready = self._model_status()
+            self.model_line.setText(text)
+            self.next.setText("Try it" if self.ready else "Add a key")
+        self.next.setFocus()
+
+    @staticmethod
+    def _model_status() -> tuple[str, bool]:
+        """(what to tell the user, ready to run)."""
+        import shutil
+        model = config.load().get("model") or ""
+        if model.startswith("claude-code"):
+            ok = shutil.which("claude") is not None
+            return (f"Model: {model}. " + ("Claude Code is installed, so you're ready." if ok else
+                    "Install Claude Code first, or pick another model in Settings.")), ok
+        from .model import PROVIDERS, split_model
+        prov = split_model(model or "x")[0] if model else "openrouter"
+        label_, _, env, local = PROVIDERS.get(prov, ("", "", None, False))
+        if local or config.api_key(prov) or (env and os.environ.get(env)):
+            return f"Model: {model or 'the default'}. You're ready.", True
+        art = "an" if label_[:1].lower() in "aeiou" else "a"
+        return (f"Model: {model or 'the default (OpenRouter)'}. It needs {art} {label_} API key first: "
+                f"add one in Settings, then press Start.", False)
+
+    def _next(self):
+        i = self.stack.currentIndex()
+        if i < self.STEPS - 1:
+            self.show_step(i + 1)
+            return
+        self.finish(sample=True)
+
+    def finish(self, sample: bool = False):
+        config.update(app={"onboarded": True})
+        self.win.end_onboarding()
+        if sample:
+            self.win.run.prompt.setPlainText(SAMPLE_TASK)
+            if getattr(self, "ready", True):
+                self.win.run.start()
+            else:
+                self.win.go(2)                # Settings, to add a key; the task waits on Run
+
+
 class Main(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -1025,6 +1192,10 @@ class Main(QMainWindow):
             sl.addWidget(b)
         sl.addStretch(1)
         sl.addWidget(label("Esc Esc stops OpenDive anywhere.", "hint"))
+        self.welcome = WelcomePage(self)
+        self.welcome.ready = True
+        self.pages.addWidget(self.welcome)
+        self.side = side
         h.addWidget(side)
         h.addWidget(self.pages, 1)
         for combo in self.findChildren(QComboBox):   # a plain list view, so the item styles apply
@@ -1044,11 +1215,22 @@ class Main(QMainWindow):
             self.run.prompt.setPlainText(st["draft"])
         page = st.get("page") or 0
         self.go(page if page in (0, 1, 2) else 0)
+        if not st.get("onboarded"):
+            self.start_onboarding()
+
+    def start_onboarding(self):
+        self.side.setVisible(False)
+        self.welcome.show_step(0)
+        self.pages.setCurrentWidget(self.welcome)
+
+    def end_onboarding(self):
+        self.side.setVisible(True)
+        self.go(0)
 
     def _remember(self):
         try:
             config.update(app={"geometry": bytes(self.saveGeometry().toBase64()).decode("ascii"),
-                               "page": self.pages.currentIndex(),
+                               "page": min(self.pages.currentIndex(), 2),
                                "draft": self.run.prompt.toPlainText()})
         except OSError:
             pass

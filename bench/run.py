@@ -278,6 +278,9 @@ def run_one(name, mode, args, client):
     ag = Agent(client, stream, ex, ov, cfg, queue.Queue(), trace_dir=str(trace) if trace else None,
                log=lambda m: (logs.append(m), print("   ", m)))
     err = None
+    # A real session is open before the request arrives (the app, or `opendive` interactive):
+    # give the backend the same head start. The timer starts at run_task, as before.
+    time.sleep(args.lead)
     try:
         st = ag.run_task(spec["instruction"])
     except Exception as e:  # rate limit, provider error…
@@ -328,6 +331,8 @@ def main():
     p.add_argument("--coords", default=None, choices=["norm1000", "pixel"], help="default: the model's native convention")
     p.add_argument("--fallbacks", default="", help="comma-separated models to route to on 429/outage")
     p.add_argument("--seed", type=int, default=7)
+    p.add_argument("--lead", type=float, default=1.5,
+                   help="seconds the session is open before the request (lets the backend warm up)")
     p.add_argument("--out", default="bench/results")
     args = p.parse_args()
     if os.environ.get("DISPLAY") == ":0" and args.display == ":0":

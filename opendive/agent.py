@@ -222,6 +222,11 @@ class Agent:
                                     coord_rule=coord_rule,
                                     chunking=CHUNK_DIVE if settings.mode == "dive" else CHUNK_CLASSIC,
                                     heard=HEARD if audio_native else "")
+        # Start the model connection now (the Claude Code CLI takes ~1 s to boot; an HTTPS
+        # provider needs a TLS handshake), so the first look doesn't pay for it.
+        warm = getattr(client, "warm", None)
+        if warm:
+            warm(self.system)
 
     # -- input ------------------------------------------------------------
     def _drain_inbox(self) -> list:
@@ -330,14 +335,27 @@ class Agent:
             self.tx.event(f"BLOCKED {kind}: {reason}")
             return f"BLOCKED {kind} ({reason})"
         if verdict == "confirm":
+            # The safety review runs during the countdown rather than before it: the user's
+            # cancel window and the reviewer's latency overlap instead of adding up.
+            review = None
             if self.reviewer:
-                ok, why = guard.review(self.reviewer, " | ".join(self.goal), a, reason)
+                review = {}
+                goal = " | ".join(self.goal)
+                rt = threading.Thread(target=lambda: review.update(
+                    r=guard.review(self.reviewer, goal, a, reason)), daemon=True)
+                rt.start()
+            self.tx.event(f"asked for confirmation: {reason}")
+            confirmed = guard.confirm(self.x, self.ov, reason, self.cfg.confirm_seconds, self.log)
+            if confirmed and review is not None:
+                if rt.is_alive():
+                    self.ov.state("thinking", "Double-checking…")
+                rt.join(60)
+                ok, why = review.get("r", (True, "reviewer timed out"))
                 if not ok:
                     self.log(f"⛔ reviewer denied {a}: {why}")
                     self.tx.event(f"safety reviewer denied {kind}: {why}")
                     return f"DENIED by safety reviewer: {why}"
-            self.tx.event(f"asked for confirmation: {reason}")
-            if not guard.confirm(self.x, self.ov, reason, self.cfg.confirm_seconds, self.log):
+            if not confirmed:
                 self.log("✋ cancelled by user")
                 self.tx.event("cancelled by the user")
                 return f"CANCELLED by user: {kind}"
@@ -377,17 +395,21 @@ class Agent:
         # The model waits because it expects something to happen: first give it the chance to
         # start (a page fetch shows nothing for a few hundred ms), then wait for it to finish.
         started = False
-        while time.monotonic() < end and not started:
-            self.x._check()
-            started = self.s.last_significant_t > self._last_action_end
-            time.sleep(0.03)
-        while time.monotonic() < end:
-            self.x._check()                   # user override / Esc Esc still apply
-            now = time.monotonic()
-            last = max(self.s.last_significant_t, t0)
-            if now - t0 >= min_wait and now - last >= quiet:
-                break
-            time.sleep(0.03)
+        self.s.hurry(end - t0)
+        try:
+            while time.monotonic() < end and not started:
+                self.x._check()
+                started = self.s.last_significant_t > self._last_action_end
+                time.sleep(0.01)
+            while time.monotonic() < end:
+                self.x._check()                   # user override / Esc Esc still apply
+                now = time.monotonic()
+                last = max(self.s.last_significant_t, t0)
+                if now - t0 >= min_wait and now - last >= quiet:
+                    break
+                time.sleep(0.01)
+        finally:
+            self.s.hurry(0)
         return f"waited {time.monotonic() - t0:.1f}s (screen settled)"
 
     # -- main loop ---------------------------------------------------------------

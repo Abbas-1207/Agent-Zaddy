@@ -229,6 +229,27 @@ mouse and keyboard, like Skydive.
 
 ### Results
 
+**Latest, 18 Dec 2026** (claude-code:haiku, `--speed fastest`, the 8 local desktop and browser tasks, one run each):
+
+| | dive (before) | dive (now) | classic (before) | classic (now) |
+|---|---|---|---|---|
+| success | 8/8 | 8/8 | 8/8 | 8/8 |
+| mean time | 9.4 s | **7.1 s** | 13.7 s | 11.2 s |
+| model calls | 28 | 27 | 67 | 66 |
+
+Dive mode finishes the same tasks about 37% faster than the classic one-screenshot-per-action loop, with 60% fewer
+model calls. What made both faster:
+
+- **Faster settle detection.** The screen watcher normally grabs 4 to 6 frames a second. While the agent waits for
+  the screen to settle, it grabs 25 a second, so "nothing has changed for 0.35 s" is noticed within about 40 ms
+  instead of up to 250 ms. That saving applies on every look.
+- **A warm model connection.** The Claude Code CLI takes about a second to start, and an HTTPS provider needs a
+  handshake. Both now start when the session opens, not when the first request arrives.
+- **Review during the countdown.** For guarded actions (Send, Submit, Buy), the safety reviewer runs during the
+  3-second cancel countdown instead of before it.
+
+The rest of this section is the earlier, fuller run (16 Dec, `--speed default`, also real websites and Sonnet).
+
 16 Dec 2026, Linux (X11), one run per task per model, max 20 steps, `--speed default`. Times are wall-clock
 from instruction to `done`, and include a deliberate 3-second confirmation pause wherever the
 guard fires (e.g. on Send, Submit and Book). Real-website numbers depend on network and page

@@ -13,6 +13,7 @@ import io
 import queue
 import shutil
 import subprocess
+import sys
 import threading
 import time
 import wave
@@ -98,11 +99,22 @@ class Mic:
             return
         if self.backend == "sounddevice":
             import sounddevice as sd
-            with sd.RawInputStream(samplerate=RATE, channels=1, dtype="int16", blocksize=CHUNK,
-                                   device=self.device) as stream:
-                while not self._stop.is_set():
-                    data, _overflow = stream.read(CHUNK)
-                    yield bytes(data)
+            # ALSA sometimes fails a read ("Unanticipated host error", e.g. a device suspended,
+            # switched or briefly grabbed by another app). Reopen it instead of losing the mic.
+            fails = 0
+            while not self._stop.is_set():
+                try:
+                    with sd.RawInputStream(samplerate=RATE, channels=1, dtype="int16", blocksize=CHUNK,
+                                           device=self.device) as stream:
+                        while not self._stop.is_set():
+                            data, _overflow = stream.read(CHUNK)
+                            fails = 0
+                            yield bytes(data)
+                except sd.PortAudioError as e:
+                    fails += 1
+                    if fails == 1:
+                        print(f"[microphone error: {e}; reopening]", file=sys.stderr, flush=True)
+                    self._stop.wait(min(5.0, 0.2 * 2 ** min(fails, 5)))
             return
         cmd = ["arecord", "-q", "-f", "S16_LE", "-r", str(RATE), "-c", "1", "-t", "raw"]
         if self.device:
