@@ -40,6 +40,7 @@ jobs:
           QT_QPA_PLATFORM: offscreen
           OPENDIVE_HOME: ${{ runner.temp }}/opendive-home
         run: |
+          command -v timeout >/dev/null || timeout() { perl -e 'alarm shift; exec @ARGV' "$@"; }   # macOS has no timeout
           case "$RUNNER_OS" in
             Linux)   B=dist/OpenDive/OpenDive ;;
             Windows) B=dist/OpenDive/OpenDive.exe ;;
@@ -68,6 +69,7 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
+          command -v timeout >/dev/null || timeout() { perl -e 'alarm shift; exec @ARGV' "$@"; }   # macOS has no timeout
           case "$RUNNER_OS" in
             Linux)
               A=$(ls dist/*.AppImage); chmod +x "$A"
