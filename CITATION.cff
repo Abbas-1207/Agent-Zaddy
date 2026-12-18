@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+message: "If you use OpenDive in your work, please cite it like this."
+title: "OpenDive: an open-source, real-time computer-use agent"
+abstract: >-
+  OpenDive is an open-source alternative to OpenAI Skydive. It is a voice and text computer-use AI agent that
+  watches the screen continuously and clicks and types while the model is still writing its answer.
+  It runs on Windows, macOS and Linux with Claude, OpenRouter, Ollama, LM Studio or any OpenAI-compatible model.
+type: software
+authors:
+  - name: "OpenDive contributors"
+repository-code: "https://github.com/ReallyFloppyPenguin/OpenDive"
+url: "https://reallyfloppypenguin.github.io/OpenDive/"
+license: MIT
+version: 0.3.0
+date-released: "2026-12-18"
+keywords:
+  - computer-use agent
+  - desktop automation
+  - Skydive alternative
+  - voice assistant
+  - large language models

@@ -1,8 +1,17 @@
-# OpenDive
+# OpenDive: the open-source alternative to OpenAI Skydive
 
 [![ci](https://github.com/ReallyFloppyPenguin/OpenDive/actions/workflows/ci.yml/badge.svg)](https://github.com/ReallyFloppyPenguin/OpenDive/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/ReallyFloppyPenguin/OpenDive)](https://github.com/ReallyFloppyPenguin/OpenDive/releases/latest)
+[![license: MIT](https://img.shields.io/badge/license-MIT-black)](LICENSE)
+![Windows · macOS · Linux](https://img.shields.io/badge/platforms-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-black)
 
-**An open-source, real-time "tell your computer what to do" agent for Linux, Windows and macOS, modelled on OpenAI's Skydive.**
+**OpenDive is a free, open-source computer-use AI agent: you tell it what to do, by typing or speaking, and it
+watches your screen and clicks and types for you.** It's a real-time, Skydive-style desktop agent for Windows, macOS and
+Linux that works with Claude, OpenRouter (including free models), Ollama, LM Studio or any OpenAI-compatible model.
+
+[Download](https://github.com/ReallyFloppyPenguin/OpenDive/releases/latest) ·
+[Website](https://reallyfloppypenguin.github.io/OpenDive/) · [FAQ](#faq) ·
+[OpenDive vs Skydive vs Freefall](#opendive-vs-skydive-vs-freefall) · [Plugins](#plugins)
 
 Type or speak a request. OpenDive watches your screen continuously and starts clicking
 and typing while the model is still writing its answer. Move your mouse and it backs off;
@@ -567,6 +576,76 @@ tests/                unit tests, per-OS smoke test, sandbox end-to-end test
   - a persistent warm session per open model (like the Claude CLI backend)
   - native Wayland support
   - a larger task suite
+
+## OpenDive vs Skydive vs Freefall
+
+| | OpenDive | OpenAI Skydive | Freefall |
+|---|---|---|---|
+| Open source | Yes (MIT) | No | Yes (MIT) |
+| Platforms | Windows, macOS (Apple silicon), Linux (X11) | OpenAI's desktop app | macOS 14+ (Apple silicon); Windows and Linux in preview |
+| Models | Claude (API or Claude Code login), OpenRouter, Ollama, LM Studio, any OpenAI-compatible server | OpenAI's own | OpenAI, Anthropic, Gemini, OpenRouter, Ollama and others |
+| How it sees the screen | Continuous capture; every changed frame since the last look, timestamped | Live video feed | Changed frames, downscaled and timestamped; optional accessibility element list |
+| Acts while the model is still writing | Yes, one action per streamed line | Yes | Yes, one command per streamed line |
+| Voice | Local Whisper, or audio straight into audio-capable models | Yes | Yes (cloud or on-device speech-to-text) |
+| Installers | `.exe`, `.dmg`, `.deb`, `.AppImage` | — | `.app`, `.msi` and `.AppImage` (previews) |
+| Extras | Plugins, check-ins and schedules, background mode, memory, light/dark | — | MCP server, a no-model path for instant commands |
+
+**Speed.** Both projects stream actions out of the model, so most of the time is the model's. These figures come from
+different machines, models and measurements, so treat them as a rough guide, not a race result:
+
+| | OpenDive | Freefall (its README) |
+|---|---|---|
+| Time to the first action of a step, with a real model | **0.7 s** median (classic mode) and 1.1 s (dive mode, whose first reply plans more), from the look to the action running, with Claude Haiku via Claude Code, measured on 8 real desktop and browser tasks | **1.2 s** (typing) and 1.7 s (clicking) median, from releasing the talk keys to the action, on an M1 Pro with a simulated app that acknowledges in 20 ms |
+| A whole task | 7.1 s mean over 8 desktop and browser tasks (8/8 done), see [Benchmarks](#benchmarks) | Not published |
+| Commands that need no model ("scroll down") | Go through the model | About 23 ms (a local fast path) |
+
+Freefall's figures are from [its README](https://github.com/walidboulanouar/freefall) (17 Dec 2026). We didn't run
+Freefall ourselves: its Linux build is a preview, and our benchmark machine is Linux.
+
+## FAQ
+
+### What is OpenDive?
+An open-source AI agent that uses your computer for you. You type or say what you want ("find the cheapest direct
+flight to Malaysia next week"), and it watches the screen and moves the mouse and keyboard to do it, telling you what
+it's doing in a small floating pill.
+
+### Is OpenDive a free alternative to OpenAI Skydive?
+Yes. It's MIT-licensed, it copies Skydive's main ideas (continuous screen video, acting while the model is still
+answering, voice, Esc Esc to stop, confirmation before risky actions), and it runs on free OpenRouter models or local
+models through Ollama or LM Studio. See [How it works, next to Skydive](#how-it-works-next-to-skydive).
+
+### Which AI models does it work with?
+Claude (with an Anthropic key, or the login of a locally installed Claude Code CLI), any model on OpenRouter, local
+models through Ollama or LM Studio, and any OpenAI-compatible server. It needs a model that can read images.
+
+### Can it run fully offline with a local model?
+Yes: point it at Ollama or LM Studio with a vision model, and speech is transcribed locally with Whisper. Small local
+models are slower and less accurate than Claude or large hosted models.
+
+### Does it work on Windows, macOS and Linux?
+Yes. Windows 10 and 11, macOS on Apple silicon, and Linux on X11 (Wayland apps work through XWayland). Download the
+`.exe`, `.dmg`, `.deb` or `.AppImage` from [Releases](https://github.com/ReallyFloppyPenguin/OpenDive/releases/latest).
+
+### Is it safe to let an AI control my computer?
+It's built so you stay in charge. Moving your mouse pauses it, <kbd>Esc</kbd> <kbd>Esc</kbd> or Stop halts it in about a
+quarter of a second, and actions like Send, Submit, Buy or Delete wait through a 3-second countdown you can cancel.
+A blocklist refuses destructive commands, and text on the screen is treated as data, never as instructions.
+Still, watch it on anything important.
+
+### Does it record my screen or voice?
+No. Frames go to the model you chose and are not saved. Audio is transcribed and dropped. Each session keeps a text
+transcript (what you asked, what it did) on your computer only.
+
+### How fast is it?
+On the 8 benchmark tasks it finishes in 7.1 s on average, with the first action of each step about 0.7 to 1.1 s
+after it looks. That's about 37% faster than the classic screenshot-per-action approach. See [Benchmarks](#benchmarks).
+
+### Can I add my own actions?
+Yes, with [plugins](#plugins): one Python file adds an action, such as calling an API.
+
+### Can it work in the background while I use my computer?
+On Linux, yes (Beta): it works on its own invisible screen and browser, and you keep yours. It can also check back later,
+or run things on a schedule.
 
 ## Disclaimer
 

@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenDive: open-source AI computer-use agent, a free OpenAI Skydive alternative</title>
+<meta name="description" content="OpenDive is a free, open-source AI agent that watches your screen and clicks and types for you. Type or speak a request. Windows, macOS and Linux; works with Claude, OpenRouter, Ollama and local models.">
+<link rel="canonical" href="https://reallyfloppypenguin.github.io/OpenDive/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://reallyfloppypenguin.github.io/OpenDive/">
+<meta property="og:title" content="OpenDive: tell your computer what to do">
+<meta property="og:description" content="A free, open-source computer-use AI agent and Skydive alternative for Windows, macOS and Linux.">
+<meta property="og:image" content="https://reallyfloppypenguin.github.io/OpenDive/social.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.png">
+<script type="application/ld+json">[{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "OpenDive", "applicationCategory": "UtilitiesApplication", "operatingSystem": "Windows 10, Windows 11, macOS, Linux", "description": "OpenDive is a free, open-source computer-use AI agent and an alternative to OpenAI Skydive. You type or say what you want, and it watches your screen and clicks and types for you.", "softwareVersion": "0.3.0", "license": "https://opensource.org/licenses/MIT", "url": "https://reallyfloppypenguin.github.io/OpenDive/", "downloadUrl": "https://github.com/ReallyFloppyPenguin/OpenDive/releases/latest", "codeRepository": "https://github.com/ReallyFloppyPenguin/OpenDive", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "image": "https://reallyfloppypenguin.github.io/OpenDive/social.png", "screenshot": "https://reallyfloppypenguin.github.io/OpenDive/app-run.png", "keywords": "computer-use agent, AI desktop agent, Skydive alternative, voice computer control, open source"}, {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "What is OpenDive?", "acceptedAnswer": {"@type": "Answer", "text": "An open-source AI agent that uses your computer for you. You type or say what you want (\"find the cheapest direct flight to Malaysia next week\"), and it watches the screen and moves the mouse and keyboard to do it, telling you what it's doing in a small floating pill."}}, {"@type": "Question", "name": "Is OpenDive a free alternative to OpenAI Skydive?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. It's MIT-licensed, it copies Skydive's main ideas (continuous screen video, acting while the model is still answering, voice, Esc Esc to stop, confirmation before risky actions), and it runs on free OpenRouter models or local models through Ollama or LM Studio. See How it works, next to Skydive."}}, {"@type": "Question", "name": "Which AI models does it work with?", "acceptedAnswer": {"@type": "Answer", "text": "Claude (with an Anthropic key, or the login of a locally installed Claude Code CLI), any model on OpenRouter, local models through Ollama or LM Studio, and any OpenAI-compatible server. It needs a model that can read images."}}, {"@type": "Question", "name": "Can it run fully offline with a local model?", "acceptedAnswer": {"@type": "Answer", "text": "Yes: point it at Ollama or LM Studio with a vision model, and speech is transcribed locally with Whisper. Small local models are slower and less accurate than Claude or large hosted models."}}, {"@type": "Question", "name": "Does it work on Windows, macOS and Linux?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Windows 10 and 11, macOS on Apple silicon, and Linux on X11 (Wayland apps work through XWayland). Download the .exe, .dmg, .deb or .AppImage from Releases."}}, {"@type": "Question", "name": "Is it safe to let an AI control my computer?", "acceptedAnswer": {"@type": "Answer", "text": "It's built so you stay in charge. Moving your mouse pauses it, Esc Esc or Stop halts it in about a quarter of a second, and actions like Send, Submit, Buy or Delete wait through a 3-second countdown you can cancel. A blocklist refuses destructive commands, and text on the screen is treated as data, never as instructions. Still, watch it on anything important."}}, {"@type": "Question", "name": "Does it record my screen or voice?", "acceptedAnswer": {"@type": "Answer", "text": "No. Frames go to the model you chose and are not saved. Audio is transcribed and dropped. Each session keeps a text transcript (what you asked, what it did) on your computer only."}}, {"@type": "Question", "name": "How fast is it?", "acceptedAnswer": {"@type": "Answer", "text": "On the 8 benchmark tasks it finishes in 7.1 s on average, with the first action of each step about 0.7 to 1.1 s after it looks. That's about 37% faster than the classic screenshot-per-action approach. See Benchmarks."}}, {"@type": "Question", "name": "Can I add my own actions?", "acceptedAnswer": {"@type": "Answer", "text": "Yes, with plugins: one Python file adds an action, such as calling an API."}}, {"@type": "Question", "name": "Can it work in the background while I use my computer?", "acceptedAnswer": {"@type": "Answer", "text": "On Linux, yes (Beta): it works on its own invisible screen and browser, and you keep yours. It can also check back later, or run things on a schedule."}}]}]</script>
+<style>
+:root { color-scheme: light dark; --ink:#0a0a0a; --paper:#fff; --muted:#52525b; --line:#d4d4d8; }
+@media (prefers-color-scheme: dark) { :root { --ink:#f4f4f5; --paper:#0b0b0c; --muted:#a1a1aa; --line:#3f3f46; } }
+* { box-sizing: border-box; }
+body { margin:0; font:17px/1.6 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--paper); }
+main { max-width: 920px; margin: 0 auto; padding: 56px 24px 80px; }
+h1 { font-size: clamp(32px, 5vw, 48px); line-height:1.1; letter-spacing:-0.02em; margin: 0 0 16px; }
+h2 { font-size: 26px; margin: 56px 0 12px; letter-spacing:-0.01em; }
+h3 { display:inline; font-size: 18px; }
+p.lead { font-size: 20px; color: var(--muted); max-width: 680px; }
+a { color: inherit; }
+.cta { display:flex; gap:12px; flex-wrap:wrap; margin: 28px 0 36px; }
+.btn { display:inline-block; padding: 12px 20px; border-radius: 10px; text-decoration:none; font-weight:600; border:1px solid var(--ink); min-height:44px; }
+.btn.primary { background: var(--ink); color: var(--paper); }
+.btn:focus-visible, summary:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+img { max-width:100%; height:auto; border-radius: 12px; border:1px solid var(--line); }
+table { border-collapse: collapse; width:100%; font-size: 15px; }
+th, td { text-align:left; padding: 10px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+details { border-bottom: 1px solid var(--line); padding: 14px 0; }
+summary { cursor:pointer; }
+ul { padding-left: 20px; }
+footer { color: var(--muted); font-size: 14px; margin-top: 64px; }
+code { font-size: 0.92em; }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+</head>
+<body>
+<main>
+<h1>Tell your computer what to do.</h1>
+<p class="lead"><strong>OpenDive</strong> is a free, open-source computer-use AI agent: type or say a request, and it
+watches your screen and clicks and types for you. A Skydive-style desktop agent for Windows, macOS and Linux that
+works with Claude, OpenRouter, Ollama, LM Studio and any OpenAI-compatible model.</p>
+<div class="cta">
+  <a class="btn primary" href="https://github.com/ReallyFloppyPenguin/OpenDive/releases/latest">Download for free</a>
+  <a class="btn" href="https://github.com/ReallyFloppyPenguin/OpenDive">View on GitHub</a>
+</div>
+<img src="demo-skyscanner.gif" width="860" height="484" alt="OpenDive searching Skyscanner for the cheapest direct flight from London to Malaysia" loading="eager">
+
+<h2>What it does</h2>
+<ul>
+<li><strong>Acts while the model is still writing.</strong> Each action runs as soon as its line streams in, so a form fills in one reply.</li>
+<li><strong>Sees the screen continuously</strong>, not one screenshot per step: every changed frame since its last look, timestamped.</li>
+<li><strong>Voice or text.</strong> Speech is transcribed on your computer with Whisper, or sent as audio to models that hear.</li>
+<li><strong>You stay in charge.</strong> Move the mouse and it pauses; press Esc twice and it stops. Send, Submit, Buy and Delete wait through a countdown you can cancel.</li>
+<li><strong>A small floating pill</strong> shows what it's doing, asks questions, shows progress, and offers Stop and Resume.</li>
+<li><strong>Plugins, check-ins and schedules</strong>, plus a Beta background mode and memory.</li>
+</ul>
+
+<h2>Download</h2>
+<table>
+<tr><th>Your computer</th><th>File</th></tr>
+<tr><td>Windows 10 / 11</td><td><code>OpenDive-…-windows-x64-setup.exe</code></td></tr>
+<tr><td>macOS (Apple silicon)</td><td><code>OpenDive-…-macos-arm64.dmg</code></td></tr>
+<tr><td>Debian, Ubuntu, Mint</td><td><code>opendive_…_amd64.deb</code></td></tr>
+<tr><td>Any Linux (x64)</td><td><code>OpenDive-…-linux-x64.AppImage</code></td></tr>
+</table>
+<p><a href="https://github.com/ReallyFloppyPenguin/OpenDive/releases/latest">All downloads on GitHub Releases</a></p>
+
+<h2>How fast is it?</h2>
+<p>On 8 desktop and browser tasks, OpenDive finished every one, in 7.1 seconds on average, about 37% faster than the
+classic screenshot-per-action loop. The first action of each step runs about 0.7 to 1.1 seconds after it looks
+(Claude Haiku). <a href="https://github.com/ReallyFloppyPenguin/OpenDive#benchmarks">The benchmarks</a> ·
+<a href="https://github.com/ReallyFloppyPenguin/OpenDive#opendive-vs-skydive-vs-freefall">OpenDive vs Skydive vs Freefall</a></p>
+
+<h2>Frequently asked questions</h2>
+<details><summary><h3>What is OpenDive?</h3></summary><p>An open-source AI agent that uses your computer for you. You type or say what you want ("find the cheapest direct flight to Malaysia next week"), and it watches the screen and moves the mouse and keyboard to do it, telling you what it's doing in a small floating pill.</p></details>
+<details><summary><h3>Is OpenDive a free alternative to OpenAI Skydive?</h3></summary><p>Yes. It's MIT-licensed, it copies Skydive's main ideas (continuous screen video, acting while the model is still answering, voice, Esc Esc to stop, confirmation before risky actions), and it runs on free OpenRouter models or local models through Ollama or LM Studio. See How it works, next to Skydive.</p></details>
+<details><summary><h3>Which AI models does it work with?</h3></summary><p>Claude (with an Anthropic key, or the login of a locally installed Claude Code CLI), any model on OpenRouter, local models through Ollama or LM Studio, and any OpenAI-compatible server. It needs a model that can read images.</p></details>
+<details><summary><h3>Can it run fully offline with a local model?</h3></summary><p>Yes: point it at Ollama or LM Studio with a vision model, and speech is transcribed locally with Whisper. Small local models are slower and less accurate than Claude or large hosted models.</p></details>
+<details><summary><h3>Does it work on Windows, macOS and Linux?</h3></summary><p>Yes. Windows 10 and 11, macOS on Apple silicon, and Linux on X11 (Wayland apps work through XWayland). Download the .exe, .dmg, .deb or .AppImage from Releases.</p></details>
+<details><summary><h3>Is it safe to let an AI control my computer?</h3></summary><p>It's built so you stay in charge. Moving your mouse pauses it, Esc Esc or Stop halts it in about a quarter of a second, and actions like Send, Submit, Buy or Delete wait through a 3-second countdown you can cancel. A blocklist refuses destructive commands, and text on the screen is treated as data, never as instructions. Still, watch it on anything important.</p></details>
+<details><summary><h3>Does it record my screen or voice?</h3></summary><p>No. Frames go to the model you chose and are not saved. Audio is transcribed and dropped. Each session keeps a text transcript (what you asked, what it did) on your computer only.</p></details>
+<details><summary><h3>How fast is it?</h3></summary><p>On the 8 benchmark tasks it finishes in 7.1 s on average, with the first action of each step about 0.7 to 1.1 s after it looks. That's about 37% faster than the classic screenshot-per-action approach. See Benchmarks.</p></details>
+<details><summary><h3>Can I add my own actions?</h3></summary><p>Yes, with plugins: one Python file adds an action, such as calling an API.</p></details>
+<details><summary><h3>Can it work in the background while I use my computer?</h3></summary><p>On Linux, yes (Beta): it works on its own invisible screen and browser, and you keep yours. It can also check back later, or run things on a schedule.</p></details>
+
+<footer>OpenDive is MIT-licensed and not affiliated with OpenAI. <a href="https://github.com/ReallyFloppyPenguin/OpenDive">Source code</a> ·
+<a href="https://github.com/ReallyFloppyPenguin/OpenDive/issues">Report an issue</a></footer>
+</main>
+</body>
+</html>
