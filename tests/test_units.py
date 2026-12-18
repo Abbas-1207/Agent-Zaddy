@@ -148,3 +148,13 @@ def test_plugins_load_only_when_enabled_and_return_text(tmp_path, monkeypatch):
     plugins.set_enabled("example_dice", True)
     names = {p.name for p in plugins.load()}
     assert names == {"Greeter", "Dice"}
+
+
+def test_cli_help_prints_on_a_legacy_windows_console():
+    import os
+    import subprocess
+    import sys
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252"}
+    r = subprocess.run([sys.executable, "-m", "opendive.cli", "--help"], capture_output=True, env=env, timeout=60)
+    assert r.returncode == 0, r.stderr.decode(errors="replace")[-400:]
+    assert b"usage: opendive" in r.stdout

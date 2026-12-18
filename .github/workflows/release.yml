@@ -18,7 +18,7 @@ jobs:
       matrix:
         os: [ubuntu-22.04, windows-latest, macos-latest]   # ubuntu-22.04: older glibc, runs on more distros
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -45,7 +45,7 @@ jobs:
             Windows) B=dist/OpenDive/OpenDive.exe ;;
             macOS)   B=dist/OpenDive.app/Contents/MacOS/OpenDive ;;
           esac
-          "$B" -m opendive.cli --help | tee help.txt
+          timeout 120 "$B" -m opendive.cli --help | tee help.txt
           grep -q "usage: opendive" help.txt
           "$B" --screenshot "$RUNNER_TEMP/shots" &
           pid=$!
@@ -71,17 +71,17 @@ jobs:
           case "$RUNNER_OS" in
             Linux)
               A=$(ls dist/*.AppImage); chmod +x "$A"
-              APPIMAGE_EXTRACT_AND_RUN=1 "$A" -m opendive.cli --help | grep -q "usage: opendive"
+              APPIMAGE_EXTRACT_AND_RUN=1 timeout 120 "$A" -m opendive.cli --help | grep -q "usage: opendive"
               sudo apt-get install -y -qq ./dist/opendive_*.deb
-              opendive --help | grep -q "usage: opendive"
+              timeout 120 opendive --help | grep -q "usage: opendive"
               test -f /usr/share/applications/io.github.reallyfloppypenguin.opendive.desktop ;;
             Windows)
               S=$(ls dist/*-setup.exe)
-              "$S" //VERYSILENT //SUPPRESSMSGBOXES //NORESTART //CURRENTUSER
-              "$LOCALAPPDATA/Programs/OpenDive/OpenDive.exe" -m opendive.cli --help | grep -q "usage: opendive" ;;
+              timeout 600 "$S" //VERYSILENT //SUPPRESSMSGBOXES //NORESTART //CURRENTUSER
+              timeout 120 "$LOCALAPPDATA/Programs/OpenDive/OpenDive.exe" -m opendive.cli --help | grep -q "usage: opendive" ;;
             macOS)
               D=$(ls dist/*.dmg); hdiutil attach "$D" -mountpoint /tmp/odmg -nobrowse -quiet
-              /tmp/odmg/OpenDive.app/Contents/MacOS/OpenDive -m opendive.cli --help | grep -q "usage: opendive"
+              timeout 120 /tmp/odmg/OpenDive.app/Contents/MacOS/OpenDive -m opendive.cli --help | grep -q "usage: opendive"
               hdiutil detach /tmp/odmg -quiet ;;
           esac
       - uses: actions/upload-artifact@v4

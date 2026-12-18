@@ -19,7 +19,17 @@ SPEEDS = {
 }
 
 
+def _utf8_streams():
+    """Windows consoles default to a legacy code page: print any character instead of crashing on it."""
+    for s in (sys.stdout, sys.stderr):
+        try:
+            s.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
+
 def main(argv=None):
+    _utf8_streams()
     p = argparse.ArgumentParser(prog="opendive", description=__doc__)
     p.add_argument("task", nargs="*", help="what to do (omit for interactive mode)")
     p.add_argument("--model", default=None,
@@ -56,7 +66,7 @@ def main(argv=None):
                    help="beta: remember facts about you between sessions (~/.opendive/memory.md)")
     p.add_argument("--no-memory", dest="memory", action="store_false")
     p.add_argument("--no-plugins", dest="plugins", action="store_false", default=True,
-                   help="don't load plugins (turn them on in Settings → Plugins)")
+                   help="don't load plugins (turn them on in Settings, Plugins)")
     p.add_argument("--no-schedules", dest="schedules", action="store_false", default=True,
                    help="don't run saved schedules in this session")
     p.add_argument("--max-steps", type=int, default=40)

@@ -12,21 +12,42 @@ import runpy
 import sys
 
 
+def _console_mode(run):
+    """In the CLI or pill, an error should print and exit, not open a dialog that waits for a click."""
+    try:
+        run()
+    except SystemExit:
+        raise
+    except BaseException:
+        import traceback
+        try:
+            traceback.print_exc()
+        except Exception:
+            pass
+        sys.exit(1)
+
+
 def main():
     multiprocessing.freeze_support()
     args = sys.argv[1:]
+    for s in (sys.stdout, sys.stderr):           # a legacy console code page must not crash a print
+        try:
+            s.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
     if len(args) == 3 and args[0] == "--finish-update":     # see opendive/update.py
         from opendive.update import finish
         finish(args[1], args[2])
         return
     if len(args) >= 2 and args[0] == "-m" and args[1].startswith("opendive."):
         sys.argv = [sys.argv[0], *args[2:]]
-        runpy.run_module(args[1], run_name="__main__", alter_sys=True)
+        _console_mode(lambda: runpy.run_module(args[1], run_name="__main__", alter_sys=True))
         return
     if args and args[0] == "cli":
         sys.argv = [sys.argv[0], *args[1:]]
         from opendive.cli import main as cli
-        sys.exit(cli())
+        _console_mode(lambda: sys.exit(cli()))
+        return
     from opendive.app import main as app
     app()
 
