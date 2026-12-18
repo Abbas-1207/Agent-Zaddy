@@ -408,6 +408,12 @@ and a smile. It blinks, leans and looks towards the mouse pointer (so it watches
 expression follows what's being said: happy when it's done, sad when something fails, curious when it asks,
 surprised, thinking, or alert during a confirmation. *Reduce motion* keeps it still.
 
+<p align="center"><a href="docs/demo-talk.mp4"><img src="docs/demo-talk.gif" width="640" alt="Demo: the user asks out loud for two blue mugs in the cart; OpenSkydive does it in a browser, with the pixel face on the pill listening, glancing towards the pointer, then answering out loud with a happy face"></a></p>
+
+<p align="center"><sub><b>Talking back, with the pixel face</b>, a real run: the request is spoken (a synthetic voice played
+in as the microphone), OpenSkydive does it in 16 s with Claude Sonnet, then says what it did. The strip under the
+screen is the pill at 2×. The GIF is silent; <a href="docs/demo-talk.mp4"><b>the MP4 has sound</b></a>.</sub></p>
+
 **Talking back (optional).** Settings → Voice → *Talk back when I speak*: when you speak a request, OpenSkydive
 answers out loud (its updates, questions and the final summary), and the face's mouth moves with the words.
 Typed requests stay silent, and speaking again cuts it off. It uses Piper, a natural voice that runs on your computer

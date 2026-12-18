@@ -287,6 +287,8 @@ def main(argv=None):
     except KeyboardInterrupt:
         pass
     finally:
+        if agent.speaker and not quitting.is_set():
+            agent.speaker.wait(30)            # finish saying the last thing before leaving
         if ov.enabled and not quitting.is_set() and not interactive:
             time.sleep(3.0)                   # a one-off task: let its final message on the pill be read
         stream.stop(); ex.stop_listeners(); ov.close()

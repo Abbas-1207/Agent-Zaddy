@@ -9,6 +9,7 @@ loudness every ~60 ms, so the pill's face can move its mouth in time with the wo
 """
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -60,7 +61,16 @@ class Speaker:
         self._stop = threading.Event()
         self._proc = None
         self._downloading = False
+        self.idle = threading.Event()
+        self.idle.set()
+        # OPENSKYDIVE_TTS_RECORD=dir: write each line to dir/<unix time>.wav instead of playing it
+        # (for demo videos and tests; the mouth still moves in real time).
+        self.record = os.environ.get("OPENSKYDIVE_TTS_RECORD") or None
         threading.Thread(target=self._loop, daemon=True, name="tts").start()
+
+    def wait(self, timeout: float = 30.0) -> bool:
+        """Block until everything queued has been said (or timeout)."""
+        return self.idle.wait(timeout)
 
     # -- public ----------------------------------------------------------------
     def speak(self, text: str):
@@ -69,12 +79,14 @@ class Speaker:
             return
         with self._cv:
             self._q.append(t)
+            self.idle.clear()
             self._cv.notify()
 
     def stop(self):
         with self._cv:
             self._q.clear()
         self._stop.set()
+        self.idle.set()
         p = self._proc
         if p and p.poll() is None:
             p.terminate()
@@ -93,15 +105,22 @@ class Speaker:
                 text = self._q.pop(0)
             self._stop.clear()
             try:
+                if self.record and not self._load_piper():   # recording: never out loud, wait for Piper
+                    t0 = time.monotonic()
+                    while self._downloading and time.monotonic() - t0 < 120:
+                        time.sleep(0.2)
                 if self._load_piper():
                     self._say_piper(text)
-                else:
+                elif not self.record:
                     self._say_system(text)
             except Exception as e:                    # never let speech take the agent down
                 print(f"openskydive · couldn't speak: {e}", file=sys.stderr)
             finally:
                 if self.on_level:
                     self.on_level(None)               # mouth closed
+                with self._cv:
+                    if not self._q:
+                        self.idle.set()
 
     def _voices(self) -> Path:
         d = self.home / "voices"
@@ -150,7 +169,6 @@ class Speaker:
 
     def _say_piper(self, text: str):
         import numpy as np
-        import sounddevice as sd
         chunks = list(self._piper.synthesize(text))
         if not chunks or self._stop.is_set():
             return
@@ -162,11 +180,21 @@ class Speaker:
         peak = max(levels) or 1.0
         levels = [min(1.0, lv / (peak * 0.6)) for lv in levels]
         _mark(len(audio) / rate)
-        sd.play(audio, rate)
+        if self.record:
+            import wave
+            Path(self.record).mkdir(parents=True, exist_ok=True)
+            with wave.open(str(Path(self.record) / f"{time.time():.3f}.wav"), "wb") as w:
+                w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate)
+                w.writeframes(audio.tobytes())
+            sd = None
+        else:
+            import sounddevice as sd
+            sd.play(audio, rate)
         t0 = time.monotonic()
         for i, lv in enumerate(levels):           # drive the mouth in step with the audio
             if self._stop.is_set():
-                sd.stop()
+                if sd:
+                    sd.stop()
                 return
             if self.on_level:
                 self.on_level(lv)
@@ -174,7 +202,8 @@ class Speaker:
             delay = t0 + (i + 1) * FRAME_S - time.monotonic()
             if delay > 0:
                 time.sleep(delay)
-        sd.wait()
+        if sd:
+            sd.wait()
 
     def _say_system(self, text: str):
         cmd = _system_cmd(text)
