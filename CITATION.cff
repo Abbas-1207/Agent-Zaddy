@@ -11,7 +11,7 @@ authors:
 repository-code: "https://github.com/ReallyFloppyPenguin/OpenSkydive"
 url: "https://reallyfloppypenguin.github.io/OpenSkydive/"
 license: MIT
-version: 0.7.0
+version: 0.7.1
 date-released: 2026-12-19
 keywords:
   - computer-use agent

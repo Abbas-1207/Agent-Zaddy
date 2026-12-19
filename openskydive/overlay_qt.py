@@ -213,6 +213,115 @@ class Bus(QObject):
     cmd = Signal(dict)
 
 
+def draw_face(p: QPainter, c: QPointF, style: str, mood: str, blink: bool = False, look=(0, 0), talk=None,
+              ink: QColor | None = None, warn: QColor | None = None, fgc: QColor | None = None,
+              bgc: QColor | None = None, calm: bool = False, scale: float = 1.0, font: QFont | None = None):
+    """Paint a face (faces.py) centred on `c`: about 25 px across at scale 1. Used by the pill and by the
+    previews in the app's Settings. Colours default to the pill's theme."""
+    from . import faces
+    style = faces.style_id(style)
+    fgc = QColor(fgc) if fgc is not None else fg(255)
+    bgc = QColor(bgc) if bgc is not None else QColor(*BG)
+    ink = ink or QColor(fgc.red(), fgc.green(), fgc.blue(), 235)
+    warn = warn or (QColor(DANGER).lighter(130) if bgc.lightness() < 128 else QColor(DANGER))
+
+    def fgc_a(a):
+        return QColor(fgc.red(), fgc.green(), fgc.blue(), a)
+    p.save()
+    p.setRenderHint(QPainter.Antialiasing, style not in faces.PIXEL)
+    if style in faces.PIXEL:
+        w, h, cells, rnd, dim, glow = faces.pixel(style, mood, blink, look, talk)
+        cell = min(24 / w, 20 / h) * scale
+        x0 = c.x() - w * cell / 2 + look[0] * cell * 0.5      # the face leans towards the pointer
+        y0 = c.y() - h * cell / 2 + look[1] * cell * 0.5
+        p.setPen(Qt.NoPen)
+        if rnd:
+            p.setRenderHint(QPainter.Antialiasing, True)
+        for y in range(h):
+            for x in range(w):
+                lit = (x, y) in cells
+                if not lit and not dim:
+                    continue
+                r = QRectF(x0 + x * cell, y0 + y * cell, cell, cell)
+                if lit and glow and not calm:
+                    p.setBrush(QColor(ink.red(), ink.green(), ink.blue(), 60))
+                    p.drawEllipse(r.adjusted(-0.6, -0.6, 0.6, 0.6))
+                p.setBrush(ink if lit else fgc_a(20))
+                if rnd and lit:
+                    p.drawRoundedRect(r, cell * 0.35, cell * 0.35)       # crisp, just softened corners
+                elif rnd:
+                    p.drawEllipse(r.center(), cell * 0.28, cell * 0.28)  # unlit: a faint dot, not a block
+                else:
+                    p.drawRect(r)
+        p.restore()
+        return
+    k = 0.25 * scale                                                 # the 100 x 100 design box -> 25 px
+    ox, oy = c.x() - 50 * k, c.y() - 50 * k
+    colors = {"fg": ink, "alert": warn, "bg": QColor(bgc)}
+
+    def col(name):
+        return colors.get(name, ink) if name else None
+
+    def pen(name, width):
+        if not name:
+            return Qt.NoPen
+        q = QPen(col(name), max(1.0, width * 1.6 * k))
+        q.setCapStyle(Qt.RoundCap)
+        q.setJoinStyle(Qt.RoundJoin)
+        return q
+    for sh in faces.drawn(style, mood, blink, look, talk):
+        kind = sh[0]
+        if kind == "text":
+            p.setPen(ink)
+            f = QFont(font) if font is not None else QFont()
+            f.setPixelSize(max(6, round(11 * scale)))
+            f.setBold(True)
+            p.setFont(f)
+            p.drawText(QRectF(c.x() - 18 * scale + look[0], c.y() - 9 * scale + look[1], 36 * scale, 18 * scale), Qt.AlignCenter, sh[1])
+        elif kind == "orb":
+            from PySide6.QtGui import QRadialGradient
+            g = QRadialGradient(QPointF(ox + 38 * k, oy + 32 * k), 75 * k)
+            g.setColorAt(0, fgc_a(255))
+            g.setColorAt(1, fgc_a(150))
+            p.setPen(Qt.NoPen)
+            p.setBrush(g)
+            p.drawEllipse(QPointF(c.x(), c.y()), 44 * k, 44 * k)
+        elif kind == "ell":
+            _, cx, cy, rx, ry, rot, fill, stroke, sw = sh[:9]
+            p.save()
+            if len(sh) > 9:
+                p.setOpacity(sh[9])
+            p.translate(ox + cx * k, oy + cy * k)
+            p.rotate(rot)
+            p.setPen(pen(stroke, sw))
+            p.setBrush(col(fill) or Qt.NoBrush)
+            p.drawEllipse(QPointF(0, 0), rx * k, ry * k)
+            p.restore()
+        elif kind == "rect":
+            _, x, y, w, h, rad, fill, stroke, sw = sh
+            p.setPen(pen(stroke, sw))
+            p.setBrush(col(fill) or Qt.NoBrush)
+            p.drawRoundedRect(QRectF(ox + x * k, oy + y * k, w * k, h * k), rad * k, rad * k)
+        elif kind == "path":
+            _, cmds, fill, stroke, sw = sh
+            path = QPainterPath()
+            for cmd in cmds:
+                if cmd[0] == "M":
+                    path.moveTo(ox + cmd[1] * k, oy + cmd[2] * k)
+                elif cmd[0] == "L":
+                    path.lineTo(ox + cmd[1] * k, oy + cmd[2] * k)
+                elif cmd[0] == "Q":
+                    path.quadTo(ox + cmd[1] * k, oy + cmd[2] * k, ox + cmd[3] * k, oy + cmd[4] * k)
+                elif cmd[0] == "Z":
+                    path.closeSubpath()
+            p.setPen(pen(stroke, sw))
+            p.setBrush(col(fill) or Qt.NoBrush)
+            p.drawPath(path)
+    p.restore()
+
+
+
+
 class Hud(QWidget):
     _offset = QPointF(0, 0)          # where the drawn shape sits while a resize animates
 
@@ -831,103 +940,11 @@ class Hud(QWidget):
     # ---------------------------------------------------------------- painting
     def _face(self, p: QPainter, c: QPointF, st: str):
         """A tiny face in one of several styles (faces.py): it blinks, looks at the pointer and talks."""
-        from . import faces
-        style = faces.style_id(self.cfg.get("face_style"))
         blink = time.monotonic() < self.blink_until
         mood = self.mood if st not in ("confirm", "listening", "thinking") else mood_for(st)
         warn = QColor(DANGER).lighter(130) if BG[0] < 128 else QColor(DANGER)   # readable on either theme
-        ink = warn if st == "confirm" else fg(235)
-        p.save()
-        p.setRenderHint(QPainter.Antialiasing, style not in faces.PIXEL)
-        if style in faces.PIXEL:
-            w, h, cells, rnd, dim, glow = faces.pixel(style, mood, blink, self.look, self.mouth)
-            cell = min(24 / w, 20 / h)
-            x0 = c.x() - w * cell / 2 + self.look[0] * cell * 0.5      # the face leans towards the pointer
-            y0 = c.y() - h * cell / 2 + self.look[1] * cell * 0.5
-            p.setPen(Qt.NoPen)
-            if rnd:
-                p.setRenderHint(QPainter.Antialiasing, True)
-            for y in range(h):
-                for x in range(w):
-                    lit = (x, y) in cells
-                    if not lit and not dim:
-                        continue
-                    r = QRectF(x0 + x * cell, y0 + y * cell, cell, cell)
-                    if lit and glow and not self.calm:
-                        p.setBrush(QColor(ink.red(), ink.green(), ink.blue(), 60))
-                        p.drawEllipse(r.adjusted(-0.6, -0.6, 0.6, 0.6))
-                    p.setBrush(ink if lit else fg(20))
-                    if rnd and lit:
-                        p.drawRoundedRect(r, cell * 0.35, cell * 0.35)       # crisp, just softened corners
-                    elif rnd:
-                        p.drawEllipse(r.center(), cell * 0.28, cell * 0.28)  # unlit: a faint dot, not a block
-                    else:
-                        p.drawRect(r)
-            p.restore()
-            return
-        k = 0.25                                                 # the 100 x 100 design box -> 25 px
-        ox, oy = c.x() - 50 * k, c.y() - 50 * k
-        colors = {"fg": ink, "alert": warn, "bg": QColor(*BG)}
-
-        def col(name):
-            return colors.get(name, ink) if name else None
-
-        def pen(name, width):
-            if not name:
-                return Qt.NoPen
-            q = QPen(col(name), max(1.0, width * 1.6 * k))
-            q.setCapStyle(Qt.RoundCap)
-            q.setJoinStyle(Qt.RoundJoin)
-            return q
-        for sh in faces.drawn(style, mood, blink, self.look, self.mouth):
-            kind = sh[0]
-            if kind == "text":
-                p.setPen(ink)
-                f = QFont(self.f_text)
-                f.setPixelSize(11)
-                f.setBold(True)
-                p.setFont(f)
-                p.drawText(QRectF(c.x() - 18 + self.look[0], c.y() - 9 + self.look[1], 36, 18), Qt.AlignCenter, sh[1])
-            elif kind == "orb":
-                from PySide6.QtGui import QRadialGradient
-                g = QRadialGradient(QPointF(ox + 38 * k, oy + 32 * k), 75 * k)
-                g.setColorAt(0, fg(255))
-                g.setColorAt(1, fg(150))
-                p.setPen(Qt.NoPen)
-                p.setBrush(g)
-                p.drawEllipse(QPointF(c.x(), c.y()), 44 * k, 44 * k)
-            elif kind == "ell":
-                _, cx, cy, rx, ry, rot, fill, stroke, sw = sh[:9]
-                p.save()
-                if len(sh) > 9:
-                    p.setOpacity(sh[9])
-                p.translate(ox + cx * k, oy + cy * k)
-                p.rotate(rot)
-                p.setPen(pen(stroke, sw))
-                p.setBrush(col(fill) or Qt.NoBrush)
-                p.drawEllipse(QPointF(0, 0), rx * k, ry * k)
-                p.restore()
-            elif kind == "rect":
-                _, x, y, w, h, rad, fill, stroke, sw = sh
-                p.setPen(pen(stroke, sw))
-                p.setBrush(col(fill) or Qt.NoBrush)
-                p.drawRoundedRect(QRectF(ox + x * k, oy + y * k, w * k, h * k), rad * k, rad * k)
-            elif kind == "path":
-                _, cmds, fill, stroke, sw = sh
-                path = QPainterPath()
-                for cmd in cmds:
-                    if cmd[0] == "M":
-                        path.moveTo(ox + cmd[1] * k, oy + cmd[2] * k)
-                    elif cmd[0] == "L":
-                        path.lineTo(ox + cmd[1] * k, oy + cmd[2] * k)
-                    elif cmd[0] == "Q":
-                        path.quadTo(ox + cmd[1] * k, oy + cmd[2] * k, ox + cmd[3] * k, oy + cmd[4] * k)
-                    elif cmd[0] == "Z":
-                        path.closeSubpath()
-                p.setPen(pen(stroke, sw))
-                p.setBrush(col(fill) or Qt.NoBrush)
-                p.drawPath(path)
-        p.restore()
+        draw_face(p, c, self.cfg.get("face_style"), mood, blink, self.look, self.mouth,
+                  ink=warn if st == "confirm" else fg(235), warn=warn, calm=self.calm, font=self.f_text)
 
     def _glyph(self, p: QPainter, c: QPointF, st: str, t: float):
         """One monochrome glyph per state, so state never depends on colour alone."""

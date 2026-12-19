@@ -33,7 +33,8 @@ never sits under the pointer, so it doesn't get in the way of clicks.
 Turn on **Face** (Settings → The pill) to swap the spinner for a tiny face. It blinks, looks toward your mouse,
 changes with what's being said, and moves its mouth when it talks back. *Reduce motion* turns the animations off.
 
-Choose its look with **Face style**; it changes on the pill straight away:
+Choose its look with **Face style**. Each style in the list shows its face, and hovering one plays it in the
+preview beside the list, running through its moods. Your pick changes on the pill straight away:
 
 | Pixel faces | Drawn faces |
 |---|---|

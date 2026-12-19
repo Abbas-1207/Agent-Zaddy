@@ -428,6 +428,110 @@ class ShortcutEdit(QPushButton):
         self.changed.emit(combo)
 
 
+def _app_is_dark() -> bool:
+    return QApplication.palette().window().color().lightness() < 128
+
+
+def face_pixmap(style: str, mood: str = "happy", blink: bool = False, size=(48, 30), scale: float = 1.0,
+                talk=None) -> QPixmap:
+    """A face on a little piece of pill, in the app's light or dark colours (for Settings)."""
+    from .overlay_qt import draw_face
+    from PySide6.QtCore import QPointF
+    dpr = 2.0
+    pm = QPixmap(int(size[0] * dpr), int(size[1] * dpr))
+    pm.setDevicePixelRatio(dpr)
+    pm.fill(Qt.transparent)
+    dark = _app_is_dark()
+    fgc, bgc = (QColor(255, 255, 255), QColor(12, 12, 13)) if not dark else (QColor(10, 10, 10), QColor(250, 250, 250))
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(QPen(QColor(128, 128, 128, 150), 1))      # a hairline, so it shows on a highlighted row too
+    p.setBrush(bgc)
+    r = size[1] / 2
+    p.drawRoundedRect(QRectF(0.5, 0.5, size[0] - 1, size[1] - 1), r - 0.5, r - 0.5)
+    draw_face(p, QPointF(size[0] / 2, size[1] / 2), style, mood, blink, (0, 0), talk, fgc=fgc, bgc=bgc,
+              calm=True, scale=scale)
+    p.end()
+    return pm
+
+
+class FaceCombo(QComboBox):
+    """The Face style dropdown: each style shows its face, and hovering one previews it (see FacePreview)."""
+
+    hovered = Signal(str)
+    closed = Signal()
+
+    def __init__(self, current: str):
+        super().__init__()
+        from . import faces
+        self.setIconSize(QSize(54, 32))
+        for sid, text in faces.STYLES:
+            self.addItem(QIcon(face_pixmap(sid, "happy", size=(54, 32), scale=1.2)), text, sid)
+        self.setMaxVisibleItems(len(faces.STYLES))
+        self.setCurrentIndex(max(0, self.findData(faces.style_id(current))))
+        self.highlighted.connect(lambda i: self.hovered.emit(self.itemData(i)))
+        self._hook_view()
+
+    def setView(self, view):                            # the window swaps in its own styled list view
+        super().setView(view)
+        self._hook_view()
+
+    def _hook_view(self):
+        v = self.view()
+        v.setIconSize(self.iconSize())
+        v.setMouseTracking(True)                        # hover previews even where the style doesn't track
+        v.entered.connect(lambda idx: self.hovered.emit(idx.data(Qt.UserRole)))
+
+    def hidePopup(self):
+        super().hidePopup()
+        self.closed.emit()
+
+
+class FacePreview(QLabel):
+    """A bigger, live preview of one face style: it runs through its moods, blinks and talks."""
+
+    MOODS = ["happy", "neutral", "curious", "thinking", "listening", "talking", "surprised", "sad"]
+
+    def __init__(self, style: str):
+        super().__init__()
+        self.face_style = style
+        self.i = 0
+        self.blink = False
+        self.setFixedSize(96, 56)
+        self.setAccessibleName("Face preview")
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self._tick)
+        self.timer.start(140)
+        self.n = 0
+        self._draw()
+
+    def set_style(self, style: str):
+        if style != self.face_style:
+            self.face_style = style
+            self.i = 0
+            self._draw()
+
+    def _tick(self):
+        if reduce_motion():
+            if self.i or self.blink:
+                self.i, self.blink = 0, False
+                self._draw()
+            return
+        self.n += 1
+        if self.n % 9 == 0:                       # a new mood every ~1.3 s
+            self.i = (self.i + 1) % len(self.MOODS)
+        self.blink = self.n % 23 == 0
+        self._draw()
+
+    def _draw(self):
+        import random
+        mood = self.MOODS[self.i]
+        talk = random.uniform(0.1, 1.0) if mood == "talking" else None
+        self.setPixmap(face_pixmap(self.face_style, "neutral" if mood == "talking" else mood, self.blink,
+                                   size=(96, 56), scale=1.9, talk=talk))
+        self.setToolTip(f"{mood.capitalize()}")
+
+
 def setting_row(title: str, hint: str, control: QWidget) -> QWidget:
     return SettingRow(title, hint, control)
 
@@ -1054,16 +1158,23 @@ class SettingsPage(QWidget):
         fc = Toggle(bool(hud.get("face")), "Face")
         add(setting_row("Face", "A tiny face instead of the status symbol. It blinks, looks towards the "
                                 "pointer, reacts to what's being said, and moves its mouth when it talks.", fc))
-        from . import faces
-        fs = QComboBox()
+        fs = FaceCombo(hud.get("face_style"))
         fs.setAccessibleName("Face style")
-        for sid, text in faces.STYLES:
-            fs.addItem(text, sid)
-        fs.setCurrentIndex(max(0, fs.findData(faces.style_id(hud.get("face_style")))))
-        fs.currentIndexChanged.connect(lambda i: self.set(hud={"face_style": fs.itemData(i)}))
+        prev = FacePreview(fs.currentData())
+        fs.hovered.connect(prev.set_style)                       # hovering a style previews it
+        fs.closed.connect(lambda: prev.set_style(fs.currentData()))
+        fs.currentIndexChanged.connect(lambda i: (self.set(hud={"face_style": fs.itemData(i)}),
+                                                  prev.set_style(fs.itemData(i))))
+        pick = QWidget()
+        pl = QHBoxLayout(pick)
+        pl.setContentsMargins(0, 0, 0, 0)
+        pl.setSpacing(12)
+        pl.addWidget(prev)
+        pl.addWidget(fs)
         fs_row = add(setting_row("Face style", "Pixel faces (Classic, LED, Big eyes, Dot eyes, Visor, Cat) or drawn "
                                                "ones (Soft, Line art, Orb, Eyes only, Halo, Screen, Level bars, "
-                                               "Text). Changes on the pill straight away.", fs))
+                                               "Text). Hover one to preview it; it changes on the pill straight "
+                                               "away.", pick))
         fs_row.setVisible(bool(hud.get("face")))
         fc.toggled.connect(lambda on: (self.set(hud={"face": on}), fs_row.setVisible(on)))
         rm = Toggle(bool(hud.get("reduce_motion")), "Reduce motion")
