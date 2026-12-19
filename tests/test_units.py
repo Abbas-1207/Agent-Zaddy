@@ -272,7 +272,6 @@ def test_settings_apply_live(tmp_path, monkeypatch):
     from types import SimpleNamespace
     monkeypatch.setenv("OPENSKYDIVE_HOME", str(tmp_path))
     from openskydive import config
-    from openskydive.agent import Settings
     from openskydive.live import LiveSettings, changed_keys, needs_restart
 
     old = {"model": "a", "smooth_mouse": False, "beta": {"memory": False}, "hud": {"face": False}}
@@ -281,7 +280,9 @@ def test_settings_apply_live(tmp_path, monkeypatch):
     assert needs_restart(changed_keys(old, new)) == {"model"}
 
     rebuilt = []
-    agent = SimpleNamespace(cfg=Settings(), speaker=None, reviewer="old", windows=None, camera=None, plugins=None,
+    st = SimpleNamespace(frames=3, jpeg_quality=72, settle_quiet=0.35, mode="dive", confirm_seconds=3.0,
+                         memory=False, windows=False, camera=False)   # agent.Settings needs a display (pynput)
+    agent = SimpleNamespace(cfg=st, speaker=None, reviewer="old", windows=None, camera=None, plugins=None,
                             mcp=None, defer_when_busy=True, tx=SimpleNamespace(enabled=True),
                             rebuild_prompt=lambda: rebuilt.append(1))
     ex = SimpleNamespace(smooth=False, cursor_speed=5000)
