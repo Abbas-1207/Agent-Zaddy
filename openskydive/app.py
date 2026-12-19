@@ -609,8 +609,7 @@ class RunPage(QWidget):
         lay.addLayout(row)
         for seq in ("Ctrl+Return", "Ctrl+Enter"):
             QShortcut(QKeySequence(seq), self, activated=self.start)
-        if config.load().get("voice"):
-            QTimer.singleShot(300, lambda: self.talk_btn.setChecked(True))   # "listen when the app opens"
+        QTimer.singleShot(300, self._open_session)   # the pill is there as soon as the app opens
 
         self.preview = QLabel()
         self.preview.setObjectName("preview")
@@ -701,12 +700,32 @@ class RunPage(QWidget):
         if voice:
             self.status.setText("Loading speech recognition… (a few seconds the first time)")
 
+    @staticmethod
+    def _model_ready() -> bool:
+        try:
+            return WelcomePage._model_status()[1]
+        except Exception:
+            return False
+
+    def _open_session(self):
+        """Start a session when the app opens, so the pill (and the keyboard shortcuts) are there straight
+        away: listening if "Listen when the app opens" is on, otherwise ready for typed requests. Not before
+        a model is set up, which would only end in an error."""
+        if config.load().get("voice"):
+            self.talk_btn.setChecked(True)
+        elif self._model_ready():
+            self._ensure_session(voice=False)
+            from . import hotkeys
+            key = hotkeys.resolve(config.load().get("hotkeys"))[0].get("type")
+            self.status.setText("Ready. Type a request or click Talk" +
+                                (f", or press {hotkeys.display(key)} in any app." if key else "."))
+
     def talk(self, on: bool):
         self.talk_btn.setText("Listening" if on else "Talk")
         if on:
             self._ensure_session(voice=True)
         elif not self.running:
-            self.shutdown()
+            self._ensure_session(voice=False)  # stop listening, but keep the pill
             self.status.setText("Idle. Type a request, or click Talk and say it.")
 
     def start(self):
@@ -1111,8 +1130,9 @@ class SettingsPage(QWidget):
         section("Voice")
         v = Toggle(bool(self.cfg.get("voice")), "Listen on the microphone")
         v.toggled.connect(lambda on: self.set(voice=on))
-        add(setting_row("Listen when the app opens", "Start listening right away, as if you clicked Talk. "
-                                                    "Speech is transcribed on this computer; audio is never saved.", v))
+        add(setting_row("Listen when the app opens", "The pill opens with the app either way; this also starts "
+                                                    "listening right away, as if you clicked Talk. Speech is "
+                                                    "transcribed on this computer; audio is never saved.", v))
         tb = Toggle(bool(self.cfg.get("talk_back")), "Talk back when I speak")
         tb.toggled.connect(lambda on: self.set(talk_back=on))
         add(setting_row("Talk back when I speak",

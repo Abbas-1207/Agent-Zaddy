@@ -12,7 +12,7 @@ finishes. **Settings** has what most people change; **Advanced** (Ctrl+4) has th
 | Model | Provider, Model | Which AI drives it. See [Getting started](getting-started.md#pick-a-model) |
 | Speed | Speed | *Fastest* sends smaller frames and waits less between steps |
 | | Smooth mouse movement | The pointer glides to each target like a person's would, instead of jumping (about a quarter of a second per move) |
-| Voice | Listen when the app opens | Start listening right away |
+| Voice | Listen when the app opens | Start listening right away. The pill opens with the app either way |
 | | Talk back when I speak | Answer out loud when you asked by voice |
 | | Voice | Which voice it talks with. See [Voices](voice.md#voices) |
 | | Wake word: "Hey Sky" | Only respond after "Hey Sky" |

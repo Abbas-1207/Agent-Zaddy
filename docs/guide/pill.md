@@ -1,7 +1,8 @@
 # The pill
 
 The pill is the small floating bar that shows what OpenSkydive is doing. It stays on top of other windows and never
-takes the keyboard away from the app you're using.
+takes the keyboard away from the app you're using. It opens as soon as the app does (once a model is set up), so you
+can start a request from it or with a [keyboard shortcut](shortcuts.md) straight away.
 
 | It shows | Meaning |
 |---|---|

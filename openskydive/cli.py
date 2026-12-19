@@ -392,8 +392,9 @@ def main(argv=None):
         hk.update(config.load().get("hotkeys") or {})
         live.ctx.hotkeys = hk
         if hk.bound:
-            from .hotkeys import display as _kd
-            print("⌨  shortcuts: " + " · ".join(f"{_kd(c)} {a}" for a, c in hk.bound.items()), flush=True)
+            from .hotkeys import ACTIONS, display as _kd
+            print("⌨  shortcuts: " + " · ".join(f"{ACTIONS[a][0]} {_kd(c)}" for a, c in hk.bound.items()),
+                  flush=True)
 
     quitting = threading.Event()
 
