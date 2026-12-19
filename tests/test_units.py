@@ -200,7 +200,7 @@ def test_wake_word_gate():
 
 
 def test_smooth_mouse_path_eases_and_lands_exactly():
-    from openskydive.actions import smooth_path
+    from openskydive.motion import smooth_path
     pts = smooth_path((0, 0), (800, 300))
     assert pts[-1] == (800, 300) and 20 <= len(pts) <= 61
     steps = [abs(b[0] - a[0]) + abs(b[1] - a[1]) for a, b in zip([(0, 0)] + pts, pts)]
