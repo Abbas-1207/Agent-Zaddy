@@ -374,6 +374,9 @@ class RunPage(QWidget):
         self.running = False
         self.waiting = False
         self.session_voice, self.session_stamp = False, None
+        self._settings_timer = QTimer(self)
+        self._settings_timer.timeout.connect(self._restart_if_needed)
+        self._settings_timer.start(600)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(40, 36, 40, 32)
         lay.setSpacing(14)
@@ -465,10 +468,25 @@ class RunPage(QWidget):
     # session ---------------------------------------------------------------
     @staticmethod
     def _config_stamp():
+        """The settings a running session can't take on by itself (live.RESTART). Everything else it applies
+        live, so changing it doesn't restart anything."""
+        import json
+        from .live import RESTART, flatten
         try:
-            return config.path().stat().st_mtime_ns
-        except OSError:
+            flat = flatten(config.load())
+        except Exception:
             return None
+        return json.dumps({k: flat.get(k) for k in sorted(RESTART)}, sort_keys=True, default=str)
+
+    def _restart_if_needed(self):
+        """A setting that needs a new session changed: start one now, unless a task is running (then right
+        after it)."""
+        if not self.proc or self.proc.state() == QProcess.NotRunning or self.running:
+            return
+        if self._config_stamp() == self.session_stamp:
+            return
+        self._append("Settings changed: restarting the session…")
+        self._ensure_session(voice=self.session_voice)
 
     def _ensure_session(self, voice: bool = False):
         if self.proc and self.proc.state() != QProcess.NotRunning:
@@ -482,6 +500,7 @@ class RunPage(QWidget):
         env = QProcessEnvironment.systemEnvironment()
         env.insert("PYTHONUNBUFFERED", "1")
         env.insert("PYTHONIOENCODING", "utf-8")
+        env.insert("OPENSKYDIVE_APP", "1")        # the app restarts the session for settings that need it
         self.proc.setProcessEnvironment(env)
         self.proc.setProcessChannelMode(QProcess.MergedChannels)
         self.proc.readyReadStandardOutput.connect(self._read)
@@ -764,7 +783,7 @@ class SettingsPage(QWidget):
         head.addWidget(self.saved)
         lay.addLayout(head)
         lay.addSpacing(4)
-        lay.addWidget(label("Changes save automatically and apply to the next task.", "muted"))
+        lay.addWidget(label("Changes save and apply straight away, even mid-task.", "muted"))
         self._fade = QGraphicsOpacityEffect(self.saved)
         self.saved.setGraphicsEffect(self._fade)
 
@@ -790,7 +809,7 @@ class SettingsPage(QWidget):
         ahead.addWidget(self.saved_adv)
         alay.addLayout(ahead)
         alay.addSpacing(4)
-        alay.addWidget(label("Fine-tuning, safety, privacy and extensions. Changes save automatically.", "muted"))
+        alay.addWidget(label("Fine-tuning, safety, privacy and extensions. Changes apply straight away.", "muted"))
         self._fade_adv = QGraphicsOpacityEffect(self.saved_adv)
         self.saved_adv.setGraphicsEffect(self._fade_adv)
         target = {"lay": lay}
@@ -1104,7 +1123,7 @@ class SettingsPage(QWidget):
         add(setting_row("Add actions with plugins",
                         "A plugin is a small Python file in the plugins folder that gives OpenSkydive a new action "
                         "(look something up, call an API, control an app). Plugins run with your permissions: "
-                        "only turn on ones you trust. Changes apply to the next task.", pw))
+                        "only turn on ones you trust. Changes apply straight away.", pw))
         self.plugin_box = QWidget()
         self.plugin_lay = QVBoxLayout(self.plugin_box)
         self.plugin_lay.setContentsMargins(0, 0, 0, 0)

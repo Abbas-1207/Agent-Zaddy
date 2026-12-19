@@ -266,3 +266,44 @@ def test_voice_names():
     assert (s.kind, s.voice_name) == ("piper", "en_US-amy-medium")
     assert tts.Speaker("/tmp", voice="kokoro:bf_emma").kind == "kokoro"
     assert tts.Speaker("/tmp", voice="system")._load() is None      # straight to the system voice
+
+
+def test_settings_apply_live(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    monkeypatch.setenv("OPENSKYDIVE_HOME", str(tmp_path))
+    from openskydive import config
+    from openskydive.agent import Settings
+    from openskydive.live import LiveSettings, changed_keys, needs_restart
+
+    old = {"model": "a", "smooth_mouse": False, "beta": {"memory": False}, "hud": {"face": False}}
+    new = {"model": "b", "smooth_mouse": True, "beta": {"memory": True}, "hud": {"face": True}}
+    assert changed_keys(old, new) == {"model", "smooth_mouse", "beta.memory", "hud.face"}
+    assert needs_restart(changed_keys(old, new)) == {"model"}
+
+    rebuilt = []
+    agent = SimpleNamespace(cfg=Settings(), speaker=None, reviewer="old", windows=None, camera=None, plugins=None,
+                            mcp=None, defer_when_busy=True, tx=SimpleNamespace(enabled=True),
+                            rebuild_prompt=lambda: rebuilt.append(1))
+    ex = SimpleNamespace(smooth=False, cursor_speed=5000)
+    mic = SimpleNamespace(pause_s=1.2)
+    voice = SimpleNamespace(gate=None)
+    trans = SimpleNamespace(language=None)
+    speeds = {"default": dict(frames=3, jpeg=72, cursor=5000, quiet=0.35),
+              "fastest": dict(frames=2, jpeg=60, cursor=0, quiet=0.15)}
+    ctx = SimpleNamespace(agent=agent, ex=ex, ov=None, mic=mic, voice=voice, transcriber=trans,
+                          wake={"gate": None}, model="m", speeds=speeds, make_reviewer=lambda g: f"reviewer:{g}",
+                          voice_on=True, plugins_on=False, mcp_on=False, display=None, managed=True)
+    live = LiveSettings(ctx, log=lambda m: None)
+    cfg = {"smooth_mouse": True, "speed": "fastest", "mode": "classic", "confirm_seconds": 5, "guard_model": "",
+           "wake_word": True, "voice_pause": "long", "language": "de",
+           "beta": {"memory": True, "windows": True, "wait_for_idle": False}}
+    live.apply({"smooth_mouse", "speed", "mode", "confirm_seconds", "guard_model", "wake_word", "voice_pause",
+                "language", "beta.memory", "beta.windows", "beta.wait_for_idle", "hud.face", "theme"}, cfg)
+    assert ex.smooth is True and ex.cursor_speed == 0 and agent.cfg.frames == 2
+    assert agent.cfg.mode == "classic" and agent.cfg.confirm_seconds == 5.0 and agent.reviewer == "reviewer:"
+    assert voice.gate is not None and ctx.wake["gate"] is voice.gate
+    assert mic.pause_s == 2.0 and trans.language == "de"
+    assert agent.cfg.memory and agent.cfg.windows and agent.windows is not None and not agent.defer_when_busy
+    assert rebuilt                                              # the prompt now offers memory and windows
+    live.apply({"wake_word"}, {"wake_word": False})
+    assert voice.gate is None

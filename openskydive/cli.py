@@ -167,18 +167,23 @@ def main(argv=None):
             sys.exit("no speech-to-text available: pip install faster-whisper (or set OPENROUTER_API_KEY)")
     elif args.voice and not audio_native:
         sys.exit(f"--transcribe off needs an audio-capable model; {model} can't hear")
-    guard_model = args.guard_model
-    if guard_model == GUARD_MODEL and model.startswith("claude-code"):
-        guard_model = "claude-code:haiku"          # same backend, no OpenRouter key needed
-    elif guard_model == GUARD_MODEL and split_model(model)[0] != "openrouter" \
-            and not os.environ.get("OPENROUTER_API_KEY"):
-        guard_model = model                        # same provider (e.g. a local server): no extra key
-    reviewer = None
-    if guard_model:
+    def make_reviewer(guard_model):
+        """The second-opinion client: None in settings means the default reviewer, "" means off."""
+        if guard_model is None:
+            guard_model = GUARD_MODEL
+        if guard_model == GUARD_MODEL and model.startswith("claude-code"):
+            guard_model = "claude-code:haiku"          # same backend, no OpenRouter key needed
+        elif guard_model == GUARD_MODEL and split_model(model)[0] != "openrouter" \
+                and not os.environ.get("OPENROUTER_API_KEY"):
+            guard_model = model                        # same provider (e.g. a local server): no extra key
+        if not guard_model:
+            return None
         try:
-            reviewer = make_client(guard_model, reasoning="none")
+            return make_client(guard_model, reasoning="none")
         except ModelError as e:
             print(f"[safety reviewer disabled: {e}] (rules + confirmation countdown still apply)")
+            return None
+    reviewer = make_reviewer(args.guard_model)
 
     stream = ScreenStream(fps=6 if args.speed == "fastest" else 4, max_side=sp["max_side"],
                           display=args.display).start()
@@ -198,7 +203,7 @@ def main(argv=None):
         bg.start_preview(stream)
     else:
         ov.attach(stream)
-    ov.state("listening" if args.voice else "ready")
+    ov.state("ready")
     use_win = bool(args.windows if args.windows is not None else (config.load().get("beta") or {}).get("windows"))
     cam = None
     use_cam = args.camera if args.camera is not None else bool(config.load().get("camera"))
@@ -257,6 +262,7 @@ def main(argv=None):
     agent.defer_when_busy = bool(beta.get("wait_for_idle", True))
 
     mic = voice = None
+    wake = {"gate": None}
     pause_s = args.pause or {"short": 0.8, "normal": 1.2, "long": 2.0}.get(
         str(config.load().get("voice_pause") or "normal"), 1.2)
     if args.voice:
@@ -275,8 +281,8 @@ def main(argv=None):
                 ov.you(text)
 
             from .transcribe import WakeGate
-            wake = args.wake if args.wake is not None else bool(config.load().get("wake_word"))
-            gate = WakeGate() if wake else None
+            wake_on = args.wake if args.wake is not None else bool(config.load().get("wake_word"))
+            wake["gate"] = WakeGate() if wake_on else None   # live settings can swap it
             shown = {"listening": False}
 
             def idle():
@@ -293,7 +299,7 @@ def main(argv=None):
                 shown["listening"] = False
 
             def on_start():                      # you started talking
-                if not gate:
+                if not wake["gate"]:
                     listening()
 
             def show_partial2(text):
@@ -305,6 +311,7 @@ def main(argv=None):
                 show_final(text, latency)
 
             def on_ignored(text):
+                gate = wake["gate"]
                 if gate and gate.armed():        # "Hey Sky" on its own: listening for the request
                     listening()
                     print("\r\033[K🎙  Hey Sky: listening…", flush=True)
@@ -317,10 +324,10 @@ def main(argv=None):
                     not_listening()
 
             voice = VoicePipeline(transcriber, inbox, on_partial=show_partial2, on_final=show_final2,
-                                  gate=gate, on_ignored=on_ignored).start()
+                                  gate=wake["gate"], on_ignored=on_ignored).start()
             mic = Mic(device=device, on_partial=voice.partial, on_final=voice.final, pause_s=pause_s,
                       muted=_speaking, on_start=on_start, on_drop=not_listening).start()
-            if gate:
+            if wake["gate"]:
                 print("🎙  say \u201cHey Sky\u201d to start a request", flush=True)
         else:
             mic = Mic(inbox, device=device, pause_s=pause_s, muted=_speaking).start()
@@ -332,6 +339,15 @@ def main(argv=None):
                 time.sleep(1 / 15)
         if ov.enabled:
             threading.Thread(target=pump_level, daemon=True).start()
+
+    # Settings apply as soon as they change (live.py), also mid-task.
+    from types import SimpleNamespace
+    from .live import LiveSettings
+    live = LiveSettings(SimpleNamespace(
+        agent=agent, ex=ex, ov=ov, mic=mic, voice=voice, transcriber=transcriber, wake=wake, model=model,
+        speeds=SPEEDS, make_reviewer=make_reviewer, voice_on=bool(args.voice), plugins_on=bool(args.plugins),
+        mcp_on=bool(args.mcp), display=bg.display if bg else None,
+        managed=bool(os.environ.get("OPENSKYDIVE_APP")))).start()
 
     quitting = threading.Event()
 
@@ -386,11 +402,12 @@ def main(argv=None):
             agent.speaker.wait(30)            # finish saying the last thing before leaving
         if ov.enabled and not quitting.is_set() and not interactive:
             time.sleep(3.0)                   # a one-off task: let its final message on the pill be read
+        live.stop()
         stream.stop(); ex.stop_listeners(); ov.close()
-        if hub:
-            hub.close()
-        if cam:
-            cam.close()
+        if agent.mcp:
+            agent.mcp.close()
+        if agent.camera:
+            agent.camera.close()
         # the agent's windows stay open after the task (that's the point); they close on their own
         if bg:
             # Input listeners and the X connection die with the private screen: their shutdown

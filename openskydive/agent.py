@@ -259,22 +259,32 @@ class Agent:
         if self.trace:
             self.trace.mkdir(parents=True, exist_ok=True)
         w, h = stream.model_size
-        w, h = stream.model_size
+        self._audio_native = audio_native
+        self.rebuild_prompt()
+
+    def rebuild_prompt(self):
+        """(Re)write the system prompt from the current settings. Called again when a setting changes mid-session
+        (mode, memory, plugins, MCP servers, windows, camera): the next look uses the new prompt."""
+        settings = self.cfg
+        w, h = self.s.model_size
         coord_rule = ("Coordinates are NORMALIZED 0-1000 on both axes of the NEWEST frame: (0,0) top-left, "
                       "(1000,1000) bottom-right." if settings.coords == "norm1000" else
                       f"Coordinates are PIXELS in the NEWEST frame, which is {w}x{h}: (0,0) top-left, ({w - 1},{h - 1}) bottom-right.")
         from . import platform as plat
-        self.system = SYSTEM.format(desktop=settings.desktop or plat.desktop_description(),
-                                    shortcuts=plat.shortcut_hint() if not settings.desktop else "",
-                                    mod=plat.mod_key() if not settings.desktop else "ctrl",
-                                    coord_rule=coord_rule,
-                                    chunking=CHUNK_DIVE if settings.mode == "dive" else CHUNK_CLASSIC,
-                                    heard=HEARD if audio_native else "",
-                                    extra_actions=self._extra_actions(), extra_rules=self._extra_rules())
+        system = SYSTEM.format(desktop=settings.desktop or plat.desktop_description(),
+                               shortcuts=plat.shortcut_hint() if not settings.desktop else "",
+                               mod=plat.mod_key() if not settings.desktop else "ctrl",
+                               coord_rule=coord_rule,
+                               chunking=CHUNK_DIVE if settings.mode == "dive" else CHUNK_CLASSIC,
+                               heard=HEARD if self._audio_native else "",
+                               extra_actions=self._extra_actions(), extra_rules=self._extra_rules())
+        if system == getattr(self, "system", None):
+            return
+        self.system = system
         # Start the model connection now (the Claude Code CLI takes ~1 s to boot; an HTTPS
         # provider needs a TLS handshake), so the first look doesn't pay for it.
-        warm = getattr(client, "warm", None)
-        if warm:
+        warm = getattr(self.c, "warm", None)
+        if warm and not getattr(self, "goal", None):   # mid-task, the next call re-warms by itself
             warm(self.system)
 
     def _talk(self, text: str):

@@ -1,7 +1,9 @@
 # Settings
 
-Changes save straight away and apply to the next task. **Settings** has what most people change;
-**Advanced** (Ctrl+4) has the rest.
+Changes save and apply straight away, even while it's working on a task: the pill, the mouse, the voice, safety,
+plugins, MCP servers and the rest switch over within half a second. Changing the model, the transcription model,
+*Show the pill* or background mode starts a fresh session, right away if it's idle, or as soon as the current task
+finishes. **Settings** has what most people change; **Advanced** (Ctrl+4) has the rest.
 
 ## Settings
 

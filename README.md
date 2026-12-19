@@ -57,7 +57,8 @@ type an answer.
 
 <p align="center"><sub><b>The app</b> (<code>openskydive-app</code>): run requests, read past sessions, and change settings.
 Black and white, in light or dark (or matching your desktop), saved as you go. Everyday settings are on
-the Settings page; fine-tuning, safety, privacy, plugins and MCP are on Advanced. Text meets WCAG AA contrast, control borders meet 3:1, every control has a keyboard focus ring and a screen-reader name, and Reduce motion applies to the app as well as the pill.</sub></p>
+the Settings page; fine-tuning, safety, privacy, plugins and MCP are on Advanced. Changes apply straight away,
+even mid-task (a new model or background mode starts a fresh session as soon as it's idle). Text meets WCAG AA contrast, control borders meet 3:1, every control has a keyboard focus ring and a screen-reader name, and Reduce motion applies to the app as well as the pill.</sub></p>
 
 A real run on a sandbox display, using Claude Haiku via the Claude Code CLI. An `xmessage` dialog
 offered Cancel / Later / Install update, and its exit code confirmed "Install update" was clicked.
@@ -619,6 +620,7 @@ openskydive/overlay_qt.py the pill (PySide6): light/dark, state glyphs, question
                       progress bar, Stop / Resume, click rings
 openskydive/app.py       the desktop app: Run, History, Settings
 openskydive/config.py    saved settings (~/.openskydive/config.json), shared by the app, CLI and pill
+openskydive/live.py      settings apply as soon as they change, also in a running session
 openskydive/ui_style.py  monochrome palette + bundled Inter font (assets/fonts, SIL OFL)
 openskydive/overlay.py   HUD client + Tk fallback HUD
 openskydive/audio.py     microphone (sounddevice / arecord / WAV file) + VAD segmentation, partials

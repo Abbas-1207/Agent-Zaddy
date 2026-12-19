@@ -260,6 +260,53 @@ class Hud(QWidget):
         t = QTimer(self)
         t.timeout.connect(self._tick)
         t.start(33)
+        # Settings → The pill / Appearance apply straight away: watch the settings file.
+        self._hidden_by_setting = False
+        if settings is None:
+            full = config.load()
+            self._theme = full.get("theme", "system")
+            self._cfg_stamp = None            # the first check reloads: nothing changed while we were starting
+            w = QTimer(self)
+            w.timeout.connect(self._reload_settings)
+            w.start(500)
+
+    @staticmethod
+    def _settings_mtime():
+        try:
+            return config.path().stat().st_mtime_ns
+        except OSError:
+            return None
+
+    def _reload_settings(self):
+        st = self._settings_mtime()
+        if st == self._cfg_stamp:
+            return
+        self._cfg_stamp = st
+        try:
+            full = config.load()
+        except Exception:
+            return
+        hud = full.get("hud") or {}
+        self.cfg = hud
+        self.calm = bool(hud.get("reduce_motion"))
+        self.face = bool(hud.get("face"))
+        theme = full.get("theme", "system")
+        if theme != self._theme:
+            self._theme = theme
+            set_theme(theme)
+            pal = QApplication.palette()
+            pal.setColor(QPalette.Link, fg())
+            QApplication.setPalette(pal)
+            self.doc.setDefaultStyleSheet(f"a {{ color: {fg().name()}; text-decoration: underline; }}")
+            if self.expanded:
+                self._relayout()
+        if full.get("overlay") is False and self.isVisible():      # Show the pill: off
+            self._hidden_by_setting = True
+            self.hide()
+        elif full.get("overlay") is not False and self._hidden_by_setting:
+            self._hidden_by_setting = False
+            self.show()
+        self.update()
 
     def _face_tick(self):
         now = time.monotonic()
