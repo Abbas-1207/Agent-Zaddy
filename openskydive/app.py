@@ -711,6 +711,8 @@ class RunPage(QWidget):
         """Start a session when the app opens, so the pill (and the keyboard shortcuts) are there straight
         away: listening if "Listen when the app opens" is on, otherwise ready for typed requests. Not before
         a model is set up, which would only end in an error."""
+        if os.environ.get("PYTEST_CURRENT_TEST") or "--screenshot" in sys.argv:
+            return                             # tests and docs screenshots don't start real sessions
         if config.load().get("voice"):
             self.talk_btn.setChecked(True)
         elif self._model_ready():
