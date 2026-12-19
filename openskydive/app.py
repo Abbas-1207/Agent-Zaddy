@@ -342,6 +342,92 @@ class SettingRow(QWidget):
         super().resizeEvent(e)
 
 
+class ShortcutEdit(QPushButton):
+    """Click, then press the keys: records a global shortcut. Esc cancels, Backspace turns it off."""
+
+    changed = Signal(str)
+
+    _NAMES = {Qt.Key_Space: "Space", Qt.Key_Return: "Enter", Qt.Key_Enter: "Enter", Qt.Key_Tab: "Tab",
+              Qt.Key_Delete: "Delete", Qt.Key_Insert: "Insert", Qt.Key_Home: "Home", Qt.Key_End: "End",
+              Qt.Key_PageUp: "PageUp", Qt.Key_PageDown: "PageDown", Qt.Key_Up: "Up", Qt.Key_Down: "Down",
+              Qt.Key_Left: "Left", Qt.Key_Right: "Right", Qt.Key_Pause: "Pause", Qt.Key_Print: "PrintScreen"}
+    _MOD_KEYS = {Qt.Key_Control, Qt.Key_Shift, Qt.Key_Alt, Qt.Key_Meta, Qt.Key_Super_L, Qt.Key_Super_R,
+                 Qt.Key_AltGr}
+
+    def __init__(self, combo: str):
+        super().__init__()
+        self.setObjectName("secondary")
+        self.combo = combo
+        self.recording = False
+        self.setMinimumWidth(190)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.clicked.connect(self._start)
+        self._show()
+
+    def _show(self):
+        from .hotkeys import display
+        self.setText("Press keys\u2026  (Esc cancels)" if self.recording else display(self.combo))
+        self.setAccessibleDescription("Click, then press the new key combination. Backspace turns it off.")
+
+    def _start(self):
+        self.recording = True
+        self._show()
+        self.grabKeyboard()
+
+    def _end(self):
+        self.recording = False
+        self.releaseKeyboard()
+        self._show()
+
+    def focusOutEvent(self, e):
+        if self.recording:
+            self._end()
+        super().focusOutEvent(e)
+
+    def keyPressEvent(self, e):
+        if not self.recording:
+            return super().keyPressEvent(e)
+        k, mods = e.key(), e.modifiers()
+        if k in self._MOD_KEYS:
+            return                                  # wait for the key that goes with them
+        if k == Qt.Key_Escape and not mods:
+            return self._end()
+        if k in (Qt.Key_Backspace, Qt.Key_Delete) and not mods:
+            self.combo = ""
+            self._end()
+            self.changed.emit("")
+            return
+        mac = sys.platform == "darwin"              # Qt calls Cmd "Control" on a Mac
+        parts = []
+        if mods & (Qt.MetaModifier if mac else Qt.ControlModifier):
+            parts.append("Ctrl")
+        if mods & Qt.AltModifier:
+            parts.append("Alt")
+        if mods & Qt.ShiftModifier:
+            parts.append("Shift")
+        if mods & (Qt.ControlModifier if mac else Qt.MetaModifier):
+            parts.append("Super")
+        if Qt.Key_F1 <= k <= Qt.Key_F20:
+            key = f"F{k - Qt.Key_F1 + 1}"
+        elif k in self._NAMES:
+            key = self._NAMES[k]
+        elif Qt.Key_A <= k <= Qt.Key_Z or Qt.Key_0 <= k <= Qt.Key_9:
+            key = chr(k)
+        else:
+            key = QKeySequence(k).toString()
+            if len(key) != 1:
+                return
+        from .hotkeys import normalize
+        try:
+            combo = normalize("+".join(parts + [key]))
+        except ValueError:
+            self.setText("Add Ctrl, Alt or Super\u2026")   # still listening for a proper combination
+            return
+        self.combo = combo
+        self._end()
+        self.changed.emit(combo)
+
+
 def setting_row(title: str, hint: str, control: QWidget) -> QWidget:
     return SettingRow(title, hint, control)
 
@@ -965,10 +1051,21 @@ class SettingsPage(QWidget):
         ov = Toggle(bool(self.cfg.get("overlay", True)), "Show the pill")
         ov.toggled.connect(lambda on: self.set(overlay=on))
         add(setting_row("Show the pill", "The small status bar on screen, with a Stop button.", ov))
-        fc = Toggle(bool(hud.get("face")), "Pixel face")
-        fc.toggled.connect(lambda on: self.set(hud={"face": on}))
-        add(setting_row("Pixel face", "A tiny face instead of the status symbol. It blinks, looks towards the "
-                                      "pointer, reacts to what's being said, and moves its mouth when it talks.", fc))
+        fc = Toggle(bool(hud.get("face")), "Face")
+        add(setting_row("Face", "A tiny face instead of the status symbol. It blinks, looks towards the "
+                                "pointer, reacts to what's being said, and moves its mouth when it talks.", fc))
+        from . import faces
+        fs = QComboBox()
+        fs.setAccessibleName("Face style")
+        for sid, text in faces.STYLES:
+            fs.addItem(text, sid)
+        fs.setCurrentIndex(max(0, fs.findData(faces.style_id(hud.get("face_style")))))
+        fs.currentIndexChanged.connect(lambda i: self.set(hud={"face_style": fs.itemData(i)}))
+        fs_row = add(setting_row("Face style", "Pixel faces (Classic, LED, Big eyes, Dot eyes, Visor, Cat) or drawn "
+                                               "ones (Soft, Line art, Orb, Eyes only, Halo, Screen, Level bars, "
+                                               "Text). Changes on the pill straight away.", fs))
+        fs_row.setVisible(bool(hud.get("face")))
+        fc.toggled.connect(lambda on: (self.set(hud={"face": on}), fs_row.setVisible(on)))
         rm = Toggle(bool(hud.get("reduce_motion")), "Reduce motion")
         rm.toggled.connect(lambda on: self.set(hud={"reduce_motion": on}))
         add(setting_row("Reduce motion", "No pulsing or spinning on the pill, and switches in this app snap instead of sliding.", rm))
@@ -984,6 +1081,9 @@ class SettingsPage(QWidget):
         reset.setObjectName("secondary")
         reset.clicked.connect(lambda: self.set(hud={"position": None}))
         add(setting_row("Pill position", "Put it back at the bottom centre.", reset))
+
+        section("Keyboard shortcuts")
+        self._hotkey_rows(add)
 
         # Safety ---------------------------------------------------------------
         section("Safety", advanced=True)
@@ -1564,6 +1664,46 @@ class SettingsPage(QWidget):
                         "Only respond when you start with \u201cHey Sky\u201d (\u201cHey Sky, open my email\u201d), "
                         "or say \u201cHey Sky\u201d and then your request. Everything else you say is ignored. "
                         "Detected on this computer.", ww))
+
+    # keyboard shortcuts --------------------------------------------------------------
+    def _hotkey_rows(self, add):
+        from . import hotkeys
+        saved = dict(self.cfg.get("hotkeys") or {})
+        rows, edits = {}, {}
+
+        def refresh():
+            bad = hotkeys.clashes(self.cfg.get("hotkeys") or {})
+            for a, (_, hint, _) in hotkeys.ACTIONS.items():
+                rows[a].set_hint(f"{hint}  \u2014  Won't work: {bad[a]}" if a in bad else hint)
+
+        def changed(action, combo):
+            self.set(hotkeys={action: combo})
+            refresh()
+
+        for action, (title, hint, default) in hotkeys.ACTIONS.items():
+            ed = ShortcutEdit(saved.get(action, default))
+            ed.changed.connect(lambda c, a=action: changed(a, c))
+            edits[action] = ed
+            rows[action] = setting_row(title, hint, ed)
+            add(rows[action])
+
+        def reset():
+            self.set(hotkeys=dict(hotkeys.DEFAULTS))
+            for a, ed in edits.items():
+                ed.combo = hotkeys.DEFAULTS[a]
+                ed._show()
+            refresh()
+        rb = QPushButton("Reset")
+        rb.setObjectName("secondary")
+        rb.clicked.connect(reset)
+        note = ("They work in any app while OpenSkydive is running. Click one, then press the new keys; "
+                "Backspace turns it off.")
+        if sys.platform == "darwin":
+            note += " macOS needs the Accessibility permission (the same one it uses to control the Mac)."
+        elif os.environ.get("WAYLAND_DISPLAY"):
+            note += " On Wayland they only work while an X11 app has focus; X11 sessions are fine."
+        add(setting_row("Reset shortcuts", note, rb))
+        refresh()
 
     # MCP -----------------------------------------------------------------------------
     def _mcp_rows(self, add):

@@ -340,3 +340,73 @@ def test_pill_text_never_wider_than_the_pill(tmp_path, monkeypatch):
     hud.close()
     hud.deleteLater()
     app.processEvents()
+
+
+def test_hotkeys_parse_and_clash():
+    from openskydive import hotkeys as hk
+    assert hk.normalize("ctrl + alt + space") == "Ctrl+Alt+Space"
+    assert hk.normalize("alt+CTRL+x") == "Ctrl+Alt+X"
+    assert hk.normalize("cmd+shift+k") == "Shift+Super+K"
+    assert hk.normalize("F9") == "F9"                      # function keys may stand alone
+    assert hk.normalize("") == ""
+    assert hk.normalize("Ctrl+Alt++") == "Ctrl+Alt++"
+    for bad in ("x", "Shift+a", "Ctrl+Alt", "Ctrl+a+b", "Ctrl+Nope"):
+        try:
+            hk.normalize(bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(bad)
+    assert hk.to_pynput("Ctrl+Alt+Space") == "<ctrl>+<alt>+<space>"
+    assert hk.to_pynput("Shift+Super+K") == "<shift>+<cmd>+k"
+    assert hk.to_pynput("Ctrl+F5") == "<ctrl>+<f5>"
+    assert hk.to_pynput("Ctrl+Alt++") == "<ctrl>+<alt>++"
+    bound, problems = hk.resolve({})
+    assert bound == hk.DEFAULTS and not problems
+    bound, problems = hk.resolve({"stop": "", "pill": "Ctrl+Alt+Space", "talk": "q"})
+    assert "stop" not in bound and "pill" not in bound and "talk" not in bound   # off, clash, bad
+    assert bound["type"] == "Ctrl+Alt+Space" and len(problems) == 2
+    assert set(hk.clashes({"pill": "ctrl+alt+space"})) == {"pill"}
+
+
+def test_hotkeys_fire_once_and_ignore_injected():
+    from openskydive.hotkeys import Hotkeys
+    import time as _t
+    got, inj = [], {"on": False}
+    h = Hotkeys({"stop": lambda: got.append("stop")}, is_injecting=lambda: inj["on"], log=lambda m: None)
+    h._fire("stop"); h._fire("stop")                       # key repeat while held
+    inj["on"] = True
+    _t.sleep(0.4); h._fire("stop")                         # the agent's own typing
+    _t.sleep(0.2)
+    assert got == ["stop"]
+
+
+def test_done_face_is_not_sad_for_a_success():
+    from openskydive.overlay_qt import mood_for
+    assert mood_for("done", "Fixed the error in the config.") == "happy"
+    assert mood_for("done", "No errors found, all tests pass.") == "happy"
+    assert mood_for("done", "Found 3 flights. Skyscanner can't show the 26th.") == "happy"
+    assert mood_for("done", "Sorry, I couldn't sign in.") == "sad"
+    assert mood_for("acting", "Error: page not found") == "sad"
+    assert mood_for("stopped", "Stopped") == "neutral"
+
+
+def test_every_face_style_draws_every_mood():
+    from openskydive import faces
+    moods = ["neutral", "happy", "sad", "surprised", "curious", "thinking", "alert", "listening"]
+    for sid in faces.IDS:
+        seen = set()
+        for m in moods:
+            for blink in (False, True):
+                for look in ((0, 0), (1, 1), (-1, -1)):
+                    for talk in (None, 0.2, 0.9):
+                        if sid in faces.PIXEL:
+                            w, h, cells, *_ = faces.pixel(sid, m, blink, look, talk)
+                            assert cells and all(-1 <= x <= w and 0 <= y < h for x, y in cells), (sid, m)
+                            seen.add(frozenset(cells))
+                        else:
+                            shapes = faces.drawn(sid, m, blink, look, talk)
+                            assert shapes and all(s[0] in ("ell", "path", "rect", "orb", "text") for s in shapes)
+                            seen.add(repr(shapes))
+        assert len(seen) > 8, sid                     # moods, blinks and talking actually look different
+    assert faces.style_id("nope") == faces.DEFAULT

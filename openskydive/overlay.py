@@ -56,7 +56,7 @@ class Overlay:
         try:
             self.proc = subprocess.Popen([sys.executable, "-m", module], stdin=subprocess.PIPE,
                                          stdout=subprocess.PIPE, text=True, encoding="utf-8", env=env,
-                                         stderr=subprocess.DEVNULL)
+                                         stderr=(open(os.environ["OPENSKYDIVE_HUD_LOG"], "a") if os.environ.get("OPENSKYDIVE_HUD_LOG") else subprocess.DEVNULL))
             threading.Thread(target=self._read_events, daemon=True).start()
         except Exception:
             self.proc = None
@@ -117,6 +117,14 @@ class Overlay:
     def mouth(self, v: float | None):
         """The face's mouth while talking: loudness 0..1, None when quiet."""
         self._send(op="mouth", v=None if v is None else round(float(v), 2))
+
+    def prompt(self, text: str = "What should I do?"):
+        """Open the pill's text box for a request (the Type a request shortcut)."""
+        self._send(op="type", text=text)
+
+    def toggle(self):
+        """Hide the pill, or bring it back (the Show or hide the pill shortcut)."""
+        self._send(op="toggle")
 
     def mood(self, text: str):
         self._send(op="mood", text=text)

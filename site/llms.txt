@@ -7,7 +7,7 @@
 - [Source code and README](https://github.com/ReallyFloppyPenguin/OpenSkydive)
 
 ## Docs
-- [The guide](https://reallyfloppypenguin.github.io/OpenSkydive/docs/): getting started, voice and "Hey Sky", the pill, settings, safety, MCP, plugins, windows, camera, troubleshooting
+- [The guide](https://reallyfloppypenguin.github.io/OpenSkydive/docs/): getting started, voice and "Hey Sky", the pill and its face styles, keyboard shortcuts, settings, safety, MCP, plugins, windows, camera, troubleshooting
 - [MCP](https://reallyfloppypenguin.github.io/OpenSkydive/docs/mcp.html): use MCP servers' tools, or run `openskydive mcp` so Claude Code / Cursor can use it
 - [Quick start](https://github.com/ReallyFloppyPenguin/OpenSkydive#quick-start-from-source)
 - [How it works, next to Skydive](https://github.com/ReallyFloppyPenguin/OpenSkydive#how-it-works-next-to-skydive)

@@ -27,7 +27,7 @@ import time
 
 from PySide6.QtCore import (QEasingCurve, QPoint, QEvent, QObject, QPointF, QRect, QRectF, Qt, QTimer, QUrl,
                             QVariantAnimation, Signal)
-from PySide6.QtGui import (QAbstractTextDocumentLayout, QRadialGradient, QColor, QDesktopServices, QFontMetrics, QGuiApplication,
+from PySide6.QtGui import (QAbstractTextDocumentLayout, QRadialGradient, QColor, QDesktopServices, QFont, QFontMetrics, QGuiApplication,
                            QImage, QLinearGradient, QPainter, QPainterPath, QPalette, QPen, QRegion, QTextDocument)
 from PySide6.QtWidgets import QApplication, QLineEdit, QToolTip, QWidget
 
@@ -83,6 +83,24 @@ _SAD = re.compile(r"\b(sorry|can't|cannot|couldn't|unable|failed|fail|error|no l
 _SURPRISE = re.compile(r"\b(wow|oh|whoa|huh|unexpected|surprising)\b", re.I)
 
 
+_NOT_A_FAILURE = re.compile(
+    r"\b(?:no|zero|without|fixed|fixing|fixes|resolved|handled|cleared|solved|no more)\s+(?:\w+\s+)?"
+    r"(?:errors?|failures?|issues?|problems?|luck)\b|\bnothing (?:failed|broke)\b", re.I)
+
+
+def failed(text: str) -> bool:
+    """Does this read as "it didn't work"? Only the opening sentence counts, so a summary like
+    "Done. The site can't ship to you, but I found…" or "Fixed the error" isn't sad."""
+    t = re.sub(r"[*_`#>]+", "", text or "").strip()
+    first = re.split(r"(?<=[.!?])\s|\n", t, maxsplit=1)[0][:200]
+    first = _NOT_A_FAILURE.sub("", first)
+    leads_sad = re.match(r"\W*(sorry|unfortunately|error|failed|failure|i (couldn't|can't|could not|was unable))",
+                         first, re.I) or re.search(r"\bnot found\b", first, re.I)
+    if _HAPPY.search(first) and not leads_sad:
+        return False
+    return bool(_SAD.search(first))
+
+
 def mood_for(state: str, text: str = "") -> str:
     """What the face looks like: happy | sad | surprised | curious | thinking | alert | listening | neutral."""
     t = text or ""
@@ -92,7 +110,11 @@ def mood_for(state: str, text: str = "") -> str:
         return "listening"
     if state == "thinking":
         return "thinking"
-    if _SAD.search(t) or state == "stopped":
+    if state == "stopped":                    # you stopped it: nothing went wrong
+        return "neutral"
+    if state == "done":                       # a summary is happy unless it leads with a failure
+        return "sad" if failed(t) else "curious" if t.rstrip().endswith("?") else "happy"
+    if failed(t):
         return "sad"
     if _SURPRISE.search(t):
         return "surprised"
@@ -262,6 +284,8 @@ class Hud(QWidget):
         t.start(33)
         # Settings → The pill / Appearance apply straight away: watch the settings file.
         self._hidden_by_setting = False
+        self._hidden_by_shortcut = False
+        self._prompting = False                # the answer box is open for a new request (a shortcut)
         if settings is None:
             full = config.load()
             self._theme = full.get("theme", "system")
@@ -556,10 +580,27 @@ class Hud(QWidget):
         text = text.strip()
         if not text:
             return
+        self._end_prompt()
         _out("answer " + json.dumps(text))
         self.edit.clear()
         self.set_state("thinking", "")
         self._collapse()
+
+    def _end_prompt(self):
+        """Back to the answer box's usual words after a shortcut opened it for a request."""
+        if getattr(self, "_prompting", False):
+            self._prompting = False
+            self.edit.setPlaceholderText("Type an answer, then press Enter")
+            self.edit.setAccessibleName("Your answer")
+
+    def _cancel_prompt(self):
+        """Esc in a request box the shortcut opened: close it, nothing is sent."""
+        self._end_prompt()
+        self.edit.clear()
+        self._set_typing(False)
+        self.set_state("ready", "")
+        self._collapse()
+        self._relayout()
 
     def _set_typing(self, on: bool):
         """The pill never takes keyboard focus, except while you type an answer."""
@@ -575,10 +616,33 @@ class Hud(QWidget):
             self.raise_()
             self.activateWindow()
             self.edit.setFocus(Qt.MouseFocusReason)
+            QTimer.singleShot(60, self._take_focus)
+
+    def _take_focus(self):
+        """A shortcut opened the box from another app: make sure the keys come here. Window managers may
+        refuse a background app's activation request (and with none, nothing activates windows), so on
+        X11 also set the input focus directly, as a click would."""
+        if not self._typing or not self.isVisible():
+            return
+        self.activateWindow()
+        self.edit.setFocus(Qt.OtherFocusReason)
+        if QGuiApplication.platformName() == "xcb":
+            try:
+                from Xlib import X, display
+                d = display.Display()
+                d.set_input_focus(int(self.winId()), X.RevertToParent, X.CurrentTime)
+                d.sync()
+                d.close()
+            except Exception:
+                pass
 
     def eventFilter(self, obj, ev):
         if obj is self.edit and ev.type() == QEvent.MouseButtonPress and not self._typing:
             self._set_typing(True)
+        if obj is self.edit and ev.type() == QEvent.KeyPress and ev.key() == Qt.Key_Escape \
+                and getattr(self, "_prompting", False):
+            self._cancel_prompt()
+            return True
         return False
 
     # ---------------------------------------------------------------- protocol
@@ -607,6 +671,24 @@ class Hud(QWidget):
                 self._expand(raw.strip())    # the final summary: all of it, formatted
             else:
                 self._collapse()
+        elif op == "type":                  # a shortcut: type a request (or a note mid-task) into the pill
+            if not self.isVisible():
+                self._hidden_by_shortcut = False
+                self.show()
+            self._prompting = True
+            self.edit.setPlaceholderText("Type a request, then press Enter · Esc cancels")
+            self.edit.setAccessibleName("Your request")
+            self.set_state("ask", "")
+            self._expand(str(cmd.get("text") or "What should I do?"))
+            self._set_typing(True)
+        elif op == "toggle":                # a shortcut: hide the pill, or bring it back
+            if self.isVisible():
+                self._hidden_by_shortcut = True
+                self.hide()
+            else:
+                self._hidden_by_shortcut = False
+                self.show()
+                self.raise_()
         elif op == "progress":              # {"op":"progress","value":0.4} · -1 = busy · null = hide
             v = cmd.get("value")
             self.progress = None if v is None else (-1.0 if float(v) < 0 else max(0.0, min(1.0, float(v))))
@@ -748,17 +830,104 @@ class Hud(QWidget):
 
     # ---------------------------------------------------------------- painting
     def _face(self, p: QPainter, c: QPointF, st: str):
-        """A tiny pixel face: two eyes and a mouth that blink, look at the pointer and talk."""
-        cell = 2.0
+        """A tiny face in one of several styles (faces.py): it blinks, looks at the pointer and talks."""
+        from . import faces
+        style = faces.style_id(self.cfg.get("face_style"))
         blink = time.monotonic() < self.blink_until
         mood = self.mood if st not in ("confirm", "listening", "thinking") else mood_for(st)
-        cells = face_cells(mood, blink, self.look, self.mouth)
-        x0 = c.x() - 11 * cell / 2 + self.look[0] * cell        # the face leans towards the pointer
-        y0 = c.y() - 10 * cell / 2 + self.look[1] * cell
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(DANGER).lighter(130) if st == "confirm" else fg(235))
-        for x, y in cells:
-            p.drawRect(QRectF(x0 + x * cell, y0 + y * cell, cell, cell))
+        warn = QColor(DANGER).lighter(130) if BG[0] < 128 else QColor(DANGER)   # readable on either theme
+        ink = warn if st == "confirm" else fg(235)
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing, style not in faces.PIXEL)
+        if style in faces.PIXEL:
+            w, h, cells, rnd, dim, glow = faces.pixel(style, mood, blink, self.look, self.mouth)
+            cell = min(24 / w, 20 / h)
+            x0 = c.x() - w * cell / 2 + self.look[0] * cell * 0.5      # the face leans towards the pointer
+            y0 = c.y() - h * cell / 2 + self.look[1] * cell * 0.5
+            p.setPen(Qt.NoPen)
+            if rnd:
+                p.setRenderHint(QPainter.Antialiasing, True)
+            for y in range(h):
+                for x in range(w):
+                    lit = (x, y) in cells
+                    if not lit and not dim:
+                        continue
+                    r = QRectF(x0 + x * cell, y0 + y * cell, cell, cell)
+                    if lit and glow and not self.calm:
+                        p.setBrush(QColor(ink.red(), ink.green(), ink.blue(), 60))
+                        p.drawEllipse(r.adjusted(-0.6, -0.6, 0.6, 0.6))
+                    p.setBrush(ink if lit else fg(20))
+                    if rnd and lit:
+                        p.drawRoundedRect(r, cell * 0.35, cell * 0.35)       # crisp, just softened corners
+                    elif rnd:
+                        p.drawEllipse(r.center(), cell * 0.28, cell * 0.28)  # unlit: a faint dot, not a block
+                    else:
+                        p.drawRect(r)
+            p.restore()
+            return
+        k = 0.25                                                 # the 100 x 100 design box -> 25 px
+        ox, oy = c.x() - 50 * k, c.y() - 50 * k
+        colors = {"fg": ink, "alert": warn, "bg": QColor(*BG)}
+
+        def col(name):
+            return colors.get(name, ink) if name else None
+
+        def pen(name, width):
+            if not name:
+                return Qt.NoPen
+            q = QPen(col(name), max(1.0, width * 1.6 * k))
+            q.setCapStyle(Qt.RoundCap)
+            q.setJoinStyle(Qt.RoundJoin)
+            return q
+        for sh in faces.drawn(style, mood, blink, self.look, self.mouth):
+            kind = sh[0]
+            if kind == "text":
+                p.setPen(ink)
+                f = QFont(self.f_text)
+                f.setPixelSize(11)
+                f.setBold(True)
+                p.setFont(f)
+                p.drawText(QRectF(c.x() - 18 + self.look[0], c.y() - 9 + self.look[1], 36, 18), Qt.AlignCenter, sh[1])
+            elif kind == "orb":
+                from PySide6.QtGui import QRadialGradient
+                g = QRadialGradient(QPointF(ox + 38 * k, oy + 32 * k), 75 * k)
+                g.setColorAt(0, fg(255))
+                g.setColorAt(1, fg(150))
+                p.setPen(Qt.NoPen)
+                p.setBrush(g)
+                p.drawEllipse(QPointF(c.x(), c.y()), 44 * k, 44 * k)
+            elif kind == "ell":
+                _, cx, cy, rx, ry, rot, fill, stroke, sw = sh[:9]
+                p.save()
+                if len(sh) > 9:
+                    p.setOpacity(sh[9])
+                p.translate(ox + cx * k, oy + cy * k)
+                p.rotate(rot)
+                p.setPen(pen(stroke, sw))
+                p.setBrush(col(fill) or Qt.NoBrush)
+                p.drawEllipse(QPointF(0, 0), rx * k, ry * k)
+                p.restore()
+            elif kind == "rect":
+                _, x, y, w, h, rad, fill, stroke, sw = sh
+                p.setPen(pen(stroke, sw))
+                p.setBrush(col(fill) or Qt.NoBrush)
+                p.drawRoundedRect(QRectF(ox + x * k, oy + y * k, w * k, h * k), rad * k, rad * k)
+            elif kind == "path":
+                _, cmds, fill, stroke, sw = sh
+                path = QPainterPath()
+                for cmd in cmds:
+                    if cmd[0] == "M":
+                        path.moveTo(ox + cmd[1] * k, oy + cmd[2] * k)
+                    elif cmd[0] == "L":
+                        path.lineTo(ox + cmd[1] * k, oy + cmd[2] * k)
+                    elif cmd[0] == "Q":
+                        path.quadTo(ox + cmd[1] * k, oy + cmd[2] * k, ox + cmd[3] * k, oy + cmd[4] * k)
+                    elif cmd[0] == "Z":
+                        path.closeSubpath()
+                p.setPen(pen(stroke, sw))
+                p.setBrush(col(fill) or Qt.NoBrush)
+                p.drawPath(path)
+        p.restore()
 
     def _glyph(self, p: QPainter, c: QPointF, st: str, t: float):
         """One monochrome glyph per state, so state never depends on colour alone."""
@@ -868,7 +1037,7 @@ class Hud(QWidget):
         if self.expanded:                     # card: a small label in the header, the body below
             p.setFont(self.f_label)
             p.setPen(TEXT_2)
-            p.drawText(QRectF(tx, pill.top(), maxw, H), Qt.AlignVCenter | Qt.AlignLeft, LABELS[st].upper())
+            p.drawText(QRectF(tx, pill.top(), maxw, H), Qt.AlignVCenter | Qt.AlignLeft, ("New request" if st == "ask" and self._prompting else LABELS[st]).upper())
             if not self._anim or self._anim.state() != QVariantAnimation.Running:
                 top = self.max_scroll()
                 self.scroll_y = min(self.scroll_y, top)

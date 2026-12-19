@@ -96,6 +96,8 @@ class LiveSettings:
         agent, st = c.agent, c.agent.cfg
         prompt = False
 
+        if "hotkeys" in keys and getattr(c, "hotkeys", None):
+            c.hotkeys.update(cfg.get("hotkeys") or {})
         if "smooth_mouse" in keys:
             c.ex.smooth = bool(cfg.get("smooth_mouse"))
         if "speed" in keys:

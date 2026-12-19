@@ -17,7 +17,8 @@ finishes. **Settings** has what most people change; **Advanced** (Ctrl+4) has th
 | | Voice | Which voice it talks with. See [Voices](voice.md#voices) |
 | | Wake word: "Hey Sky" | Only respond after "Hey Sky" |
 | Appearance | Theme | Match system, Light or Dark |
-| The pill | Show the pill, Pixel face, Reduce motion | See [The pill](pill.md) |
+| The pill | Show the pill, Face, Face style, Reduce motion | See [The pill](pill.md) |
+| Keyboard shortcuts | Type a request, Talk now, Stop, Resume, Show or hide the pill | Global shortcuts. See [Keyboard shortcuts](shortcuts.md) |
 | Beta | Background mode, Memory, Schedules, Windows, Camera, … | See [Beta](beta.md), [Windows](windows.md), [Camera](camera.md) |
 | Updates | Check for updates | Once a day; *Install* updates in place |
 

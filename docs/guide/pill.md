@@ -30,6 +30,22 @@ never sits under the pointer, so it doesn't get in the way of clicks.
 
 ## The face
 
-Turn on **Pixel face** (Settings → The pill) to swap the spinner for a tiny face with eyes and a smile. It blinks,
-looks toward your mouse, changes with what's being said, and moves its mouth when it talks back.
-*Reduce motion* turns the animations off.
+Turn on **Face** (Settings → The pill) to swap the spinner for a tiny face. It blinks, looks toward your mouse,
+changes with what's being said, and moves its mouth when it talks back. *Reduce motion* turns the animations off.
+
+Choose its look with **Face style**; it changes on the pill straight away:
+
+| Pixel faces | Drawn faces |
+|---|---|
+| Classic pixels: square pixels, ^ eyes when happy | Soft: capsule eyes and a curved smile |
+| LED matrix: round lit dots on a faint panel | Line art: outline eyes, a fine-line mouth |
+| Big eyes: larger eyes with a catch-light | Orb: a lit sphere with the face set into it |
+| Dot eyes: two tall dots and a tiny mouth | Eyes only: big expressive eyes, no mouth |
+| Visor robot: bar eyes, a grille mouth | Halo: a ring that glows while it listens or talks |
+| Cat: classic eyes and a ω mouth | Screen: a tiny monitor with a face |
+| | Level bars: eyes that bounce with the sound |
+| | Text face: a kaomoji, like ^‿^ |
+
+The face looks sad only when a summary *starts* with a failure ("Sorry, I couldn't sign in"), not when a
+successful one mentions an error along the way ("Fixed the error", "No errors found"). Stopping a task isn't a
+failure, so the face stays neutral.

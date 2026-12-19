@@ -31,6 +31,7 @@ DEFAULTS: dict = {
     "theme": "system",
     "plugins": {},           # system | light | dark
     "overlay": True,
+    "hotkeys": {},               # action -> "Ctrl+Alt+Space"; missing = the default, "" = off (hotkeys.py)
     "servers": {},               # provider -> base URL override (local servers)
     "beta": {"background": False, "background_pill": False, "memory": False, "wait_for_idle": True,
              "windows": False},
@@ -41,7 +42,8 @@ DEFAULTS: dict = {
     },
     "hud": {
         "reduce_motion": False,
-        "face": False,           # a pixel face instead of the state glyph
+        "face": False,           # a little face instead of the state glyph
+        "face_style": "classic", # see faces.STYLES
         "follow_cursor": False,  # the pill stays next to the mouse pointer
         "remember_position": True,
         "position": None,        # [x, y] of the pill's top-left, saved when you drag it

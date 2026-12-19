@@ -408,10 +408,12 @@ computer since it was set (just watching doesn't count), and a drifting pointer 
 counted as using it. You can turn this off in Settings
 (*Don't start while I'm using the computer*). In background mode there's no need to wait.
 
-**A pixel face (optional).** Settings → The pill → *Pixel face* swaps the status symbol for a tiny face: two eyes
-and a smile. It blinks, leans and looks towards the mouse pointer (so it watches where it's clicking), and its
-expression follows what's being said: happy when it's done, sad when something fails, curious when it asks,
-surprised, thinking, or alert during a confirmation. *Reduce motion* keeps it still.
+**A face (optional).** Settings → The pill → *Face* swaps the status symbol for a tiny face. Pick its *Face style*:
+six pixel faces (Classic, LED matrix, Big eyes, Dot eyes, Visor robot, Cat) or eight drawn ones (Soft, Line art, Orb,
+Eyes only, Halo, Screen, Level bars, Text face). It blinks, leans and looks towards the mouse pointer (so it watches
+where it's clicking), and its expression follows what's being said: happy when it's done, sad only when the summary
+opens with a failure, curious when it asks, surprised, thinking, or alert during a confirmation. *Reduce motion*
+keeps it still.
 
 <p align="center"><a href="docs/demo-talk.mp4"><img src="docs/demo-talk.gif" width="640" alt="Demo: the user asks out loud for two blue mugs in the cart; OpenSkydive does it in a browser, with the pixel face on the pill listening, glancing towards the pointer, then answering out loud with a happy face"></a></p>
 
@@ -436,6 +438,20 @@ your computer by the same Whisper model, and accepts the ways Whisper hears it (
 With synthetic voices it caught 15 of 16 wake phrases and never fired on sentences without one ("The sky is blue
 today", "Skip this song"). The pill says **Listening** only while you're actually talking (with the wake word: once
 it has heard it). CLI: `--wake`.
+
+**Keyboard shortcuts.** They work from any app while OpenSkydive runs, and you can change each one in Settings →
+Keyboard shortcuts (click it, press the new keys; Backspace turns it off):
+
+| Shortcut | Does |
+|---|---|
+| Ctrl+Alt+Space | Type a request: opens a box in the pill (mid-task, it sends a note to the agent) |
+| Ctrl+Alt+V | Talk now: listens straight away, no "Hey Sky" needed |
+| Ctrl+Alt+X | Stop the task |
+| Ctrl+Alt+R | Resume the task you stopped |
+| Ctrl+Alt+H | Hide the pill, or bring it back |
+
+On macOS, Ctrl is Ctrl and Super is Cmd; they need the Accessibility permission OpenSkydive already asks for. On
+Wayland, global shortcuts only work while an X11 app has focus. CLI: `--no-hotkeys`.
 
 **Smooth mouse movement.** Settings → Speed: the pointer glides along a gentle curve to each target, easing in and
 out, instead of jumping. It's easier to follow and adds about a quarter of a second per move. CLI: `--smooth`.
@@ -623,6 +639,8 @@ openskydive/overlay_qt.py the pill (PySide6): light/dark, state glyphs, question
 openskydive/app.py       the desktop app: Run, History, Settings
 openskydive/config.py    saved settings (~/.openskydive/config.json), shared by the app, CLI and pill
 openskydive/live.py      settings apply as soon as they change, also in a running session
+openskydive/hotkeys.py   global keyboard shortcuts (type, talk, stop, resume, show/hide the pill)
+openskydive/faces.py     the pill's face styles: six pixel faces and eight drawn ones
 openskydive/ui_style.py  monochrome palette + bundled Inter font (assets/fonts, SIL OFL)
 openskydive/overlay.py   HUD client + Tk fallback HUD
 openskydive/audio.py     microphone (sounddevice / arecord / WAV file) + VAD segmentation, partials

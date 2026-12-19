@@ -86,6 +86,8 @@ def main(argv=None):
     p.add_argument("--wake", dest="wake", action="store_true", default=None,
                    help='only respond to speech that starts with "Hey Sky" (Settings, Voice)')
     p.add_argument("--no-wake", dest="wake", action="store_false")
+    p.add_argument("--no-hotkeys", dest="hotkeys", action="store_false", default=True,
+                   help="don't listen for the global keyboard shortcuts (Settings, Keyboard shortcuts)")
     p.add_argument("--tts-voice", default=None, metavar="VOICE",
                    help="voice for talking back: piper:<voice>, kokoro:<voice> or system (Settings, Voice)")
     p.add_argument("--talk-back", dest="talk_back", action="store_true", default=None,
@@ -263,6 +265,7 @@ def main(argv=None):
 
     mic = voice = None
     wake = {"gate": None}
+    voice_hooks = {"talk": None}
     pause_s = args.pause or {"short": 0.8, "normal": 1.2, "long": 2.0}.get(
         str(config.load().get("voice_pause") or "normal"), 1.2)
     if args.voice:
@@ -323,6 +326,19 @@ def main(argv=None):
                 else:
                     not_listening()
 
+            def talk_now():                      # the Talk now shortcut: listen without "Hey Sky"
+                gate = wake["gate"]
+                if gate:
+                    gate.armed_until = time.monotonic() + gate.ARMED_S
+                listening()
+                print("\r\033[K🎙  listening…", flush=True)
+
+                def expire():
+                    if not (wake["gate"] and wake["gate"].armed()) and not agent.goal:
+                        not_listening()
+                threading.Timer(WakeGate.ARMED_S + 0.3, expire).start()
+            voice_hooks["talk"] = talk_now
+
             voice = VoicePipeline(transcriber, inbox, on_partial=show_partial2, on_final=show_final2,
                                   gate=wake["gate"], on_ignored=on_ignored).start()
             mic = Mic(device=device, on_partial=voice.partial, on_final=voice.final, pause_s=pause_s,
@@ -348,6 +364,36 @@ def main(argv=None):
         speeds=SPEEDS, make_reviewer=make_reviewer, voice_on=bool(args.voice), plugins_on=bool(args.plugins),
         mcp_on=bool(args.mcp), display=bg.display if bg else None,
         managed=bool(os.environ.get("OPENSKYDIVE_APP")))).start()
+
+    # Global keyboard shortcuts (Settings → Keyboard shortcuts); they change live, like other settings.
+    hk = None
+    if args.hotkeys and not bg:
+        from .hotkeys import Hotkeys
+
+        def hk_talk():
+            if voice_hooks["talk"]:
+                voice_hooks["talk"]()
+            elif not agent.goal:
+                ov.state("ready", "Voice is off · turn it on in the app")
+                threading.Timer(3.0, lambda: (not agent.goal) and ov.state("ready", "")).start()
+
+        def hk_type():
+            ov.prompt("Tell it something" if agent.goal else "What should I do?")
+
+        def hk_stop():
+            if agent.goal:
+                print("\n⌨  stop (shortcut)", flush=True)
+            ex.stopped.set()
+
+        hk = Hotkeys({"type": hk_type, "talk": hk_talk, "stop": hk_stop, "pill": ov.toggle,
+                      "resume": lambda: inbox.put(("text", "/resume", time.monotonic(), "pill"))},
+                     is_injecting=lambda: time.monotonic() < getattr(ex, "_injecting_until", 0.0),
+                     log=lambda m: print(m, file=sys.stderr, flush=True))
+        hk.update(config.load().get("hotkeys") or {})
+        live.ctx.hotkeys = hk
+        if hk.bound:
+            from .hotkeys import display as _kd
+            print("⌨  shortcuts: " + " · ".join(f"{_kd(c)} {a}" for a, c in hk.bound.items()), flush=True)
 
     quitting = threading.Event()
 
@@ -403,6 +449,8 @@ def main(argv=None):
         if ov.enabled and not quitting.is_set() and not interactive:
             time.sleep(3.0)                   # a one-off task: let its final message on the pill be read
         live.stop()
+        if hk:
+            hk.stop()
         stream.stop(); ex.stop_listeners(); ov.close()
         if agent.mcp:
             agent.mcp.close()
