@@ -118,10 +118,14 @@ def clock(epoch: float) -> str:
     return dt.datetime.fromtimestamp(epoch).strftime("%H:%M")
 
 
-def user_busy(enabled: bool, background: bool, last_activity: float, idle_needed: float = 60.0,
-              now: float | None = None) -> bool:
+def user_busy(enabled: bool, background: bool, last_activity: float, idle_needed: float = 30.0,
+              now: float | None = None, since: float | None = None) -> bool:
     """Should a timed run wait? Yes while the user has used the mouse or keyboard in the last
-    `idle_needed` s, unless that's switched off or OpenSkydive works on its own (background) screen."""
+    `idle_needed` s, unless that's switched off or OpenSkydive works on its own (background) screen.
+    With `since` (a monotonic time), only activity after it counts: someone who asked for a check-in and
+    hasn't touched anything since is watching, not busy."""
     if not enabled or background:
+        return False
+    if since is not None and last_activity <= since:
         return False
     return (now if now is not None else time.monotonic()) - last_activity < idle_needed

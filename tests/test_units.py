@@ -82,6 +82,9 @@ def test_timed_runs_wait_while_user_is_active():
     assert not user_busy(True, False, now - 120, 60, now)    # away for 2 min: go
     assert not user_busy(True, True, now, 60, now)           # background mode doesn't touch their screen
     assert not user_busy(False, False, now, 60, now)         # option off
+    # a check-in scheduled at now-20: typing the request before that doesn't count, using it after does
+    assert not user_busy(True, False, now - 25, 30, now, since=now - 20)
+    assert user_busy(True, False, now - 10, 30, now, since=now - 20)
 
 
 def test_updater_versions_and_safe_unpack(tmp_path):
@@ -308,3 +311,32 @@ def test_settings_apply_live(tmp_path, monkeypatch):
     assert rebuilt                                              # the prompt now offers memory and windows
     live.apply({"wake_word"}, {"wake_word": False})
     assert voice.gate is None
+
+
+def test_pill_text_never_wider_than_the_pill(tmp_path, monkeypatch):
+    import os
+    import pytest
+    pytest.importorskip("PySide6")
+    monkeypatch.setenv("OPENSKYDIVE_HOME", str(tmp_path))
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtGui import QFontMetrics
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    import openskydive.overlay_qt as oq
+    hud = oq.Hud(composited=True, settings={"remember_position": False})
+    word, url = "Supercalifragilistic" * 10, "https://example.com/" + "x" * 300
+    for body in ("```\n" + "x" * 300 + "\n```", f"`{word}`", f"See {url}", word,
+                 f"| a | b |\n|---|---|\n| {word} | {url} |"):
+        hud.handle({"op": "state", "state": "done", "text": body})
+        app.processEvents()
+        assert hud.expanded and hud.doc.idealWidth() <= hud.doc.textWidth() + 0.5, body[:30]
+    for st in ("acting", "waiting", "listening", "thinking"):
+        hud.handle({"op": "state", "state": st, "text": word + " " + url})
+        app.processEvents()
+        assert not hud.expanded and QFontMetrics(hud.f_text).horizontalAdvance(
+            QFontMetrics(hud.f_text).elidedText(hud.text, oq.Qt.ElideRight, 200)) <= 200
+    for t in hud.findChildren(oq.QTimer):
+        t.stop()
+    hud.close()
+    hud.deleteLater()
+    app.processEvents()

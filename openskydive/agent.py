@@ -245,7 +245,7 @@ class Agent:
         self._task_log: list[str] = []         # actions done on the current request(s), for Resume
         self.schedules = True                 # fire saved schedules while the session is open
         self.defer_when_busy = True           # timed runs wait until the user stops using the computer
-        self.idle_needed = 60.0               # …for this many seconds
+        self.idle_needed = 30.0               # …for this many seconds
         self._deferred_shown = False
         self._next_sched_check = 0.0
         self._chunk_break = False
@@ -292,11 +292,11 @@ class Agent:
         if self.speaker and self.last_source == "voice" and str(text).strip():
             self.speaker.speak(text)
 
-    def _user_busy(self) -> bool:
+    def _user_busy(self, since: float | None = None) -> bool:
         """Is the user using this computer? (Timed runs wait for them; background mode needn't.)"""
         from .schedule import user_busy
         return user_busy(self.defer_when_busy, self.background is not None,
-                         getattr(self.x, "user_activity_t", 0.0), self.idle_needed)
+                         getattr(self.x, "user_activity_t", 0.0), self.idle_needed, since=since)
 
     def _extra_actions(self) -> str:
         out = self.plugins.prompt_actions() if self.plugins else ""
@@ -656,8 +656,8 @@ class Agent:
                 from . import schedule
                 if not self._deferred_shown and any(i["next"] <= now_wall for i in schedule.load()):
                     self._deferred_shown = True
-                    self.log("⏳ a scheduled request is due: waiting until you're away from the computer")
-                    self.ov.state("waiting", "Scheduled task due · waiting until you're away")
+                    self.log("⏳ a scheduled request is due: it starts after 30 s without mouse or keyboard")
+                    self.ov.state("waiting", "Scheduled task: starts when you're idle")
             if self.schedules and now_wall >= self._next_sched_check and not busy:
                 self._next_sched_check = now_wall + 5
                 from . import schedule
@@ -680,11 +680,12 @@ class Agent:
                     continue
                 if pending_inputs:                    # the user said something: they come first
                     self.resume_at = None
-                elif now_wall >= self.resume_at and busy:
+                elif now_wall >= self.resume_at and self._user_busy(
+                        since=time.monotonic() - (now_wall - self.resume_from)):   # only what you did since
                     if not self._deferred_shown:
                         self._deferred_shown = True
-                        self.log("⏳ check-in due: waiting until you're away from the computer")
-                        self.ov.state("waiting", f"Check-in due · waiting until you're away")
+                        self.log("⏳ check-in due: it starts after 30 s without mouse or keyboard")
+                        self.ov.state("waiting", "Check-in: starts when you're idle")
                     time.sleep(0.2)
                     continue
                 elif now_wall >= self.resume_at:

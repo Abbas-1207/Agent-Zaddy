@@ -505,7 +505,25 @@ class Hud(QWidget):
         self.scroll_y = 0.0
         self.doc.setMarkdown(body)
         self._style_doc()
+        self._wrap_everything()
         self._relayout()
+
+    def _wrap_everything(self):
+        """Nothing may run past the card's edge: code blocks (which don't wrap by default) wrap too, and
+        long words, URLs and code lines break anywhere if they must."""
+        from PySide6.QtGui import QTextCursor, QTextOption
+        opt = self.doc.defaultTextOption()
+        opt.setWrapMode(QTextOption.WrapAtWordBoundaryOrAnywhere)
+        self.doc.setDefaultTextOption(opt)
+        cur = QTextCursor(self.doc)
+        b = self.doc.begin()
+        while b.isValid():
+            if b.blockFormat().nonBreakableLines():
+                cur.setPosition(b.position())
+                fmt = b.blockFormat()
+                fmt.setNonBreakableLines(False)
+                cur.setBlockFormat(fmt)
+            b = b.next()
 
     def _style_doc(self):
         """Underline links (white text alone wouldn't show they're links) and tighten list indents."""

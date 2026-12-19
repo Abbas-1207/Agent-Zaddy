@@ -402,8 +402,10 @@ Then it comes back with a fresh look:
 `{"a":"schedule","text":…,"at":"09:00","every":"day"}`. Schedules live in `~/.openskydive/schedule.json` and fire
 while OpenSkydive is open (the app, or `openskydive -i`). You can see and remove them in Settings.
 
-By default, a check-in or schedule that comes due while you're using the mouse or keyboard **waits until you've been
-away for a minute**, so it never grabs the computer from under you. You can turn this off in Settings
+By default, a check-in or schedule that comes due while you're using the mouse or keyboard **waits until you've left
+them alone for 30 seconds**, so it never grabs the computer from under you. A check-in only waits if you've used the
+computer since it was set (just watching doesn't count), and a drifting pointer or a nudge of a few pixels isn't
+counted as using it. You can turn this off in Settings
 (*Don't start while I'm using the computer*). In background mode there's no need to wait.
 
 **A pixel face (optional).** Settings → The pill → *Pixel face* swaps the status symbol for a tiny face: two eyes

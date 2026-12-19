@@ -1083,7 +1083,8 @@ class SettingsPage(QWidget):
         idle.toggled.connect(lambda on: self.set(beta={"wait_for_idle": on}))
         add(setting_row("Don't start while I'm using the computer",
                         "A check-in or schedule that comes due while you're using the mouse or keyboard waits until "
-                        "you've been away for a minute. Not needed in background mode.", idle))
+                        "you've left them alone for 30 seconds. Just watching doesn't count. Not needed in "
+                        "background mode.", idle))
         self._refresh_schedules()
 
         wt = Toggle(bool(beta.get("windows")), "Windows")

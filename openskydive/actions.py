@@ -151,12 +151,24 @@ class Executor:
 
     # -- user override -------------------------------------------------
     def start_listeners(self):
+        anchor = [None, None, 0.0]                # where the pointer was when this bit of movement began
+
         def on_move(x, y):
-            if time.monotonic() < self._injecting_until:
+            now = time.monotonic()
+            if now < self._injecting_until:
+                anchor[:] = [x, y, now]
                 return
             if self._last_injected_pos and abs(x - self._last_injected_pos[0]) + abs(y - self._last_injected_pos[1]) < 4:
                 return
-            self.user_activity_t = time.monotonic()
+            # Only real movement counts: 8 px within a second. A drifting TrackPoint or a jittery
+            # mouse moves a pixel now and then; that isn't someone using the computer.
+            if anchor[0] is None or now - anchor[2] > 1.0:
+                anchor[:] = [x, y, now]
+                return
+            if abs(x - anchor[0]) + abs(y - anchor[1]) < 8:
+                return
+            anchor[:] = [x, y, now]
+            self.user_activity_t = now
             self.paused.set()
 
         def on_press(key):
