@@ -317,14 +317,19 @@ class SettingRow(QWidget):
         t.setFont(font(10, 550))
         t.setBuddy(control)
         text.addWidget(t)
-        if hint:
-            text.addWidget(label(hint, "hint"))
+        self._hint = label(hint, "hint")
+        self._hint.setVisible(bool(hint))
+        text.addWidget(self._hint)
         self.box.addWidget(text_box, 1)
         control.setSizePolicy(QSizePolicy.Fixed if isinstance(control, Toggle) else QSizePolicy.Preferred,
                               QSizePolicy.Fixed)
         control.setMaximumWidth(max(control.minimumSizeHint().width(), 320))
         self.box.addWidget(control, 0, Qt.AlignRight | Qt.AlignVCenter)
         control.setAccessibleName(title)
+
+    def set_hint(self, text: str):
+        self._hint.setText(text)
+        self._hint.setVisible(bool(text))
 
     def resizeEvent(self, e):
         need = self.TEXT_MIN + self.box.spacing() + self.control.sizeHint().width()
@@ -723,6 +728,18 @@ class HistoryPage(QWidget):
         self.refresh()
 
 
+class _ShowHook(QWidget):
+    """A page that runs a callback each time it's shown."""
+
+    def __init__(self, on_show):
+        super().__init__()
+        self._on_show = on_show
+
+    def showEvent(self, e):
+        self._on_show()
+        super().showEvent(e)
+
+
 class SettingsPage(QWidget):
     def __init__(self):
         super().__init__()
@@ -751,11 +768,40 @@ class SettingsPage(QWidget):
         self._fade = QGraphicsOpacityEffect(self.saved)
         self.saved.setGraphicsEffect(self._fade)
 
-        def section(name):
-            lay.addSpacing(26)
-            lay.addWidget(label(name.upper(), "h2"))
-            lay.addSpacing(4)
-            lay.addWidget(rule())
+        # Advanced: a second page (its own sidebar entry) for settings most people never need.
+        self.advanced_page = _ShowHook(self._on_advanced_shown)
+        self.advanced_page.setObjectName("page")
+        aouter = QVBoxLayout(self.advanced_page)
+        aouter.setContentsMargins(0, 0, 0, 0)
+        ascroll = QScrollArea()
+        ascroll.setWidgetResizable(True)
+        ascroll.setFrameShape(QFrame.NoFrame)
+        ascroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        aouter.addWidget(ascroll)
+        abody = QWidget()
+        abody.setObjectName("page")
+        ascroll.setWidget(abody)
+        alay = QVBoxLayout(abody)
+        alay.setContentsMargins(40, 36, 40, 40)
+        alay.setSpacing(0)
+        ahead = QHBoxLayout()
+        ahead.addWidget(label("Advanced", "h1"), 1)
+        self.saved_adv = label("", "saved")
+        ahead.addWidget(self.saved_adv)
+        alay.addLayout(ahead)
+        alay.addSpacing(4)
+        alay.addWidget(label("Fine-tuning, safety, privacy and extensions. Changes save automatically.", "muted"))
+        self._fade_adv = QGraphicsOpacityEffect(self.saved_adv)
+        self.saved_adv.setGraphicsEffect(self._fade_adv)
+        target = {"lay": lay}
+
+        def section(name, advanced=False):
+            target["lay"] = alay if advanced else lay
+            t = target["lay"]
+            t.addSpacing(26)
+            t.addWidget(label(name.upper(), "h2"))
+            t.addSpacing(4)
+            t.addWidget(rule())
 
         def add(row):
             box = QWidget()                  # the row and its divider, so hiding a row hides both
@@ -764,7 +810,7 @@ class SettingsPage(QWidget):
             bl.setSpacing(0)
             bl.addWidget(row)
             bl.addWidget(rule())
-            lay.addWidget(box)
+            target["lay"].addWidget(box)
             return box
 
         # Model ----------------------------------------------------------------
@@ -838,10 +884,19 @@ class SettingsPage(QWidget):
         sp = Segmented([("default", "Balanced"), ("fastest", "Fastest")], self.cfg.get("speed", "default"))
         sp.changed.connect(lambda v: self.set(speed=v))
         add(setting_row("Speed", "Fastest sends smaller frames and waits less between steps.", sp))
+        sm = Toggle(bool(self.cfg.get("smooth_mouse")), "Smooth mouse movement")
+        sm.toggled.connect(lambda on: self.set(smooth_mouse=on))
+        add(setting_row("Smooth mouse movement", "The pointer glides to each target like a person's would, "
+                                                 "instead of jumping. Easier to follow; adds about a quarter "
+                                                 "of a second per move.", sm))
+
+
+        section("Agent", advanced=True)
         md = Segmented([("dive", "Dive"), ("classic", "Classic")], self.cfg.get("mode", "dive"))
         md.changed.connect(lambda v: self.set(mode=v))
         add(setting_row("Mode", "Dive plans several actions at once while watching the screen. "
                                 "Classic takes one screenshot per action (slower, for comparison).", md))
+
 
         # Voice ----------------------------------------------------------------
         section("Voice")
@@ -849,6 +904,16 @@ class SettingsPage(QWidget):
         v.toggled.connect(lambda on: self.set(voice=on))
         add(setting_row("Listen when the app opens", "Start listening right away, as if you clicked Talk. "
                                                     "Speech is transcribed on this computer; audio is never saved.", v))
+        tb = Toggle(bool(self.cfg.get("talk_back")), "Talk back when I speak")
+        tb.toggled.connect(lambda on: self.set(talk_back=on))
+        add(setting_row("Talk back when I speak",
+                        "When you speak a request, OpenSkydive answers out loud: its questions, updates and the "
+                        "final summary. Typed requests stay silent. Uses a natural voice on this computer "
+                        "(downloaded once, about 60 MB) or the system voice.", tb))
+
+        self._voice_rows(add)
+
+        section("Voice recognition", advanced=True)
         wm = QComboBox()
         for m in ("tiny", "base", "small", "medium"):
             wm.addItem(m.capitalize(), m)
@@ -868,12 +933,6 @@ class SettingsPage(QWidget):
         lang.setFixedWidth(120)
         lang.editingFinished.connect(lambda: self.set(language=lang.text().strip()))
         add(setting_row("Language", "A language code such as en or de. Leave empty to detect it.", lang))
-        tb = Toggle(bool(self.cfg.get("talk_back")), "Talk back when I speak")
-        tb.toggled.connect(lambda on: self.set(talk_back=on))
-        add(setting_row("Talk back when I speak",
-                        "When you speak a request, OpenSkydive answers out loud: its questions, updates and the "
-                        "final summary. Typed requests stay silent. Uses a natural voice on this computer "
-                        "(downloaded once, about 60 MB) or the system voice.", tb))
 
         # Pill -----------------------------------------------------------------
         section("Appearance")
@@ -894,6 +953,11 @@ class SettingsPage(QWidget):
         rm = Toggle(bool(hud.get("reduce_motion")), "Reduce motion")
         rm.toggled.connect(lambda on: self.set(hud={"reduce_motion": on}))
         add(setting_row("Reduce motion", "No pulsing or spinning on the pill, and switches in this app snap instead of sliding.", rm))
+        section("The pill", advanced=True)
+        fl = Toggle(bool(hud.get("follow_cursor")), "Follow the cursor")
+        fl.toggled.connect(lambda on: self.set(hud={"follow_cursor": on}))
+        add(setting_row("Follow the cursor", "The pill stays next to the mouse pointer wherever it goes, so it's "
+                                             "always where you're looking. Off: it stays where you put it.", fl))
         rp = Toggle(bool(hud.get("remember_position", True)), "Remember where I put it")
         rp.toggled.connect(lambda on: self.set(hud={"remember_position": on}))
         add(setting_row("Remember where I put it", "Drag the pill anywhere; it comes back there next time.", rp))
@@ -903,7 +967,7 @@ class SettingsPage(QWidget):
         add(setting_row("Pill position", "Put it back at the bottom centre.", reset))
 
         # Safety ---------------------------------------------------------------
-        section("Safety")
+        section("Safety", advanced=True)
         cs = QComboBox()
         for sec in (2, 3, 5, 10):
             cs.addItem(f"{sec} seconds", float(sec))
@@ -920,7 +984,7 @@ class SettingsPage(QWidget):
                                                 "The pause and the blocklist always apply.", rv))
 
         # Privacy --------------------------------------------------------------
-        section("Privacy")
+        section("Privacy", advanced=True)
         tr = Toggle(bool(self.cfg.get("transcripts", True)), "Keep transcripts")
         tr.toggled.connect(lambda on: self.set(transcripts=on))
         add(setting_row("Keep transcripts", "A text record of each session, shown in History. "
@@ -1003,8 +1067,30 @@ class SettingsPage(QWidget):
                         "you've been away for a minute. Not needed in background mode.", idle))
         self._refresh_schedules()
 
+        wt = Toggle(bool(beta.get("windows")), "Windows")
+        wt.toggled.connect(lambda on: self.set(beta={"windows": on}))
+        add(setting_row("Windows",
+                        "OpenSkydive can show results in a window of its own (a table of prices, a chart, a "
+                        "summary to keep), written in Python. If the code could change files, run programs or "
+                        "go online, you get the usual countdown first.", wt))
+        from . import camera as _camera
+        cam_ok, cam_why = _camera.available()
+        ct = Toggle(bool(self.cfg.get("camera")) and cam_ok, "Camera")
+        ct.setEnabled(cam_ok)
+        ct.toggled.connect(lambda on: self.set(camera=on))
+        add(setting_row("Camera",
+                        "OpenSkydive may look through your webcam when it helps (\u201cwhat am I holding up?\u201d, "
+                        "\u201cread this card\u201d). It takes one picture at a time, only when needed, and says "
+                        "so on the pill. Pictures are never saved." + ("" if cam_ok else f" {cam_why}."), ct))
+        cdev = QLineEdit(str(self.cfg.get("camera_device") or ""))
+        cdev.setPlaceholderText("first camera")
+        cdev.setFixedWidth(160)
+        cdev.setAccessibleName("Camera device")
+        cdev.editingFinished.connect(lambda: self.set(camera_device=cdev.text().strip()))
+        add(setting_row("Which camera", "Leave empty for the first camera, or type 1, 2… for another.", cdev))
+
         # Plugins ------------------------------------------------------------------
-        section("Plugins")
+        section("Plugins", advanced=True)
         pw = QWidget()
         pl = QHBoxLayout(pw)
         pl.setContentsMargins(0, 0, 0, 0)
@@ -1023,8 +1109,10 @@ class SettingsPage(QWidget):
         self.plugin_lay = QVBoxLayout(self.plugin_box)
         self.plugin_lay.setContentsMargins(0, 0, 0, 0)
         self.plugin_lay.setSpacing(0)
-        lay.addWidget(self.plugin_box)
+        target["lay"].addWidget(self.plugin_box)
         self._refresh_plugins()
+        section("MCP", advanced=True)
+        self._mcp_rows(add)
 
         # Updates ------------------------------------------------------------------
         section("Updates")
@@ -1047,6 +1135,7 @@ class SettingsPage(QWidget):
         au.toggled.connect(lambda on: self.set(updates={"auto_check": on}))
         add(setting_row("Check for updates automatically", "Once a day, when the app opens.", au))
         lay.addStretch(1)
+        alay.addStretch(1)
 
     _models_ready = Signal(str, list)
     _update_ready = Signal(object, str)          # (info or None, error)
@@ -1422,18 +1511,113 @@ class SettingsPage(QWidget):
         self._flash("Saved")
 
     def _flash(self, text):
-        self.saved.setText(text)
-        self._fade.setOpacity(1.0)
-        if reduce_motion():                      # no fade: show, then clear
-            QTimer.singleShot(1400, lambda: self._fade.setOpacity(0.0))
-            return
-        a = QPropertyAnimation(self._fade, b"opacity", self)
-        a.setDuration(1400)
-        a.setKeyValueAt(0.0, 1.0)
-        a.setKeyValueAt(0.7, 1.0)
-        a.setKeyValueAt(1.0, 0.0)
-        a.start()
-        self._anim = a
+        self._anims = []
+        for lbl, fade in ((self.saved, self._fade), (self.saved_adv, self._fade_adv)):   # both pages
+            lbl.setText(text)
+            fade.setOpacity(1.0)
+            if reduce_motion():                  # no fade: show, then clear
+                QTimer.singleShot(1400, lambda f=fade: f.setOpacity(0.0))
+                continue
+            a = QPropertyAnimation(fade, b"opacity", self)
+            a.setDuration(1400)
+            a.setKeyValueAt(0.0, 1.0)
+            a.setKeyValueAt(0.7, 1.0)
+            a.setKeyValueAt(1.0, 0.0)
+            a.start()
+            self._anims.append(a)
+
+    # voices and wake word ------------------------------------------------------------
+    def _voice_rows(self, add):
+        from . import tts
+        vc = QComboBox()
+        vc.setAccessibleName("Voice")
+        for key, text in tts.VOICES:
+            vc.addItem(text, key)
+        vc.setCurrentIndex(max(0, vc.findData(self.cfg.get("tts_voice") or tts.DEFAULT)))
+        vc.currentIndexChanged.connect(lambda i: self.set(tts_voice=vc.itemData(i)))
+        add(setting_row("Voice", "How it sounds when it talks back. Piper voices are about 60 MB each and Kokoro "
+                                 "about 120 MB in all, downloaded once the first time you use them; until then it "
+                                 "uses the system voice. All of them run on this computer.", vc))
+        ww = Toggle(bool(self.cfg.get("wake_word")), "Wake word")
+        ww.toggled.connect(lambda on: self.set(wake_word=on))
+        add(setting_row("Wake word: \u201cHey Sky\u201d",
+                        "Only respond when you start with \u201cHey Sky\u201d (\u201cHey Sky, open my email\u201d), "
+                        "or say \u201cHey Sky\u201d and then your request. Everything else you say is ignored. "
+                        "Detected on this computer.", ww))
+
+    # MCP -----------------------------------------------------------------------------
+    def _mcp_rows(self, add):
+        b = QPushButton("Edit")
+        b.setObjectName("secondary")
+        b.setCursor(Qt.PointingHandCursor)
+        b.clicked.connect(self._edit_mcp)
+        self.mcp_row = SettingRow("MCP servers", "", b)
+        add(self.mcp_row)
+        self._mcp_hint()
+        from . import update
+        cmd = (f'claude mcp add openskydive -- "{sys.executable}" cli mcp' if update.frozen()
+               else "claude mcp add openskydive -- openskydive mcp")
+        cp = QPushButton("Copy command")
+        cp.setObjectName("secondary")
+        cp.setCursor(Qt.PointingHandCursor)
+        cp.clicked.connect(lambda: (QApplication.clipboard().setText(cmd), self._flash("Copied")))
+        add(setting_row("Use OpenSkydive from other agents",
+                        f"Claude Code, Cursor or Claude Desktop can ask OpenSkydive to do things on your screen. "
+                        f"For Claude Code run: {cmd}", cp))
+
+    def _mcp_hint(self):
+        servers = self.cfg.get("mcp_servers") or {}
+        on = [n for n, v in servers.items() if isinstance(v, dict) and not v.get("disabled")]
+        self.mcp_row.set_hint(
+            ("Connected at the start of each task: " + ", ".join(on) + ". ") if on else
+            "Give OpenSkydive tools from MCP servers (GitHub, a database, your notes…). Paste the same "
+            "\"mcpServers\" JSON that Claude Desktop or Cursor use. A server is a program on this computer: only "
+            "add ones you trust.")
+
+    def _edit_mcp(self):
+        import json as _json
+        from PySide6.QtWidgets import QDialog, QDialogButtonBox, QPlainTextEdit
+        d = QDialog(self)
+        d.setWindowTitle("MCP servers")
+        d.resize(620, 460)
+        v = QVBoxLayout(d)
+        v.addWidget(label('One entry per server: a command to start it, its arguments, and any environment '
+                          'variables. Add "disabled": true to switch one off.', "muted"))
+        ed = QPlainTextEdit()
+        ed.setAccessibleName("MCP servers JSON")
+        cur = self.cfg.get("mcp_servers") or {}
+        example = {"filesystem": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem",
+                                                             str(Path.home() / "Documents")]}}
+        ed.setPlainText(_json.dumps({"mcpServers": cur or example}, indent=2))
+        v.addWidget(ed, 1)
+        err = label("", "muted")
+        v.addWidget(err)
+        bb = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        v.addWidget(bb)
+        bb.rejected.connect(d.reject)
+
+        def save():
+            try:
+                data = _json.loads(ed.toPlainText() or "{}")
+                servers = data.get("mcpServers", data) if isinstance(data, dict) else None
+                if not isinstance(servers, dict) or not all(isinstance(x, dict) and x.get("command")
+                                                            for x in servers.values()):
+                    raise ValueError('each server needs a "command"')
+            except ValueError as e:
+                err.setText(f"Not saved: {e}")
+                return
+            cfg = config.load()
+            cfg["mcp_servers"] = servers                # replace, so deleted servers really go
+            config.save(cfg)
+            self.cfg = cfg
+            self._mcp_hint()
+            self._flash("Saved")
+            d.accept()
+        bb.accepted.connect(save)
+        d.exec()
+
+    def _on_advanced_shown(self):
+        self._refresh_plugins()
 
 
 # ------------------------------------------------------------------------------------- window
@@ -1634,7 +1818,8 @@ class Main(QMainWindow):
         self.settings = SettingsPage()
         self.nav = QButtonGroup(self)
         for i, (name, page, key) in enumerate([("Run", self.run, "Ctrl+1"), ("History", self.history, "Ctrl+2"),
-                                                ("Settings", self.settings, "Ctrl+3")]):
+                                                ("Settings", self.settings, "Ctrl+3"),
+                                                ("Advanced", self.settings.advanced_page, "Ctrl+4")]):
             self.pages.addWidget(page)
             b = QPushButton(name)
             b.setObjectName("nav")
@@ -1676,7 +1861,7 @@ class Main(QMainWindow):
         if st.get("draft"):
             self.run.prompt.setPlainText(st["draft"])
         page = st.get("page") or 0
-        self.go(page if page in (0, 1, 2) else 0)
+        self.go(page if page in (0, 1, 2, 3) else 0)
         if not st.get("onboarded"):
             self.start_onboarding()
 
@@ -1701,7 +1886,7 @@ class Main(QMainWindow):
     def _remember(self):
         try:
             config.update(app={"geometry": bytes(self.saveGeometry().toBase64()).decode("ascii"),
-                               "page": min(self.pages.currentIndex(), 2),
+                               "page": min(self.pages.currentIndex(), 3),
                                "draft": self.run.prompt.toPlainText()})
         except OSError:
             pass
@@ -1746,11 +1931,12 @@ def main():
         out.mkdir(parents=True, exist_ok=True)
 
         def shoot(i=0):
-            if i > 2:
+            names = ["run", "history", "settings", "advanced"]
+            if i >= len(names):
                 app.quit()
                 return
             w.go(i)
-            QTimer.singleShot(300, lambda: (w.grab().save(str(out / f"app-{['run', 'history', 'settings'][i]}.png")),
+            QTimer.singleShot(300, lambda: (w.grab().save(str(out / f"app-{names[i]}.png")),
                                             shoot(i + 1)))
         QTimer.singleShot(500, shoot)
     sys.exit(app.exec())

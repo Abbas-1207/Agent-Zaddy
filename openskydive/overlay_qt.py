@@ -281,7 +281,31 @@ class Hud(QWidget):
             return 0 if abs(v) < near else (1 if v > 0 else -1)
         self.look = (step(vx, 30), step(vy, 24))
 
+    def _follow_tick(self):
+        """Keep the pill just below-right of the pointer (flipping near screen edges), gliding after it."""
+        if self.drag_off is not None or self.expanded and self.state == "ask":
+            return                            # not while you drag it or type an answer
+        from PySide6.QtGui import QCursor
+        cur = QCursor.pos()
+        scr = QGuiApplication.screenAt(cur) or QGuiApplication.primaryScreen()
+        a = scr.availableGeometry()
+        w, h = self.pw, self.ph
+        x = cur.x() + 22 if cur.x() + 22 + w < a.right() - 4 else cur.x() - 22 - w
+        y = cur.y() + 26 if cur.y() + 26 + h < a.bottom() - 4 else cur.y() - 18 - h
+        x, y = max(a.left() + 4, x), max(a.top() + 4, y)
+        tx, ty = x - M, y - M
+        k = 1.0 if self.calm else 0.35       # ease towards the target each frame
+        nx, ny = round(self.x() + (tx - self.x()) * k), round(self.y() + (ty - self.y()) * k)
+        if (nx, ny) != (self.x(), self.y()):
+            self.move(nx, ny)
+            now = time.monotonic()
+            if now - getattr(self, "_geom_t", 0.0) > 0.15:   # tell the agent where it is, a few times a second
+                self._geom_t = now
+                self.report_geometry()
+
     def _tick(self):
+        if self.cfg.get("follow_cursor"):
+            self._follow_tick()
         if self.face:
             self._face_tick()
         # "Stopped" is feedback, not a lasting state: fall back to the idle pill.
@@ -342,7 +366,7 @@ class Hud(QWidget):
     @property
     def idle(self) -> bool:
         """Nothing happening: no text, just the glyph and the Stop button."""
-        return not self.expanded and self.state in ("ready", "listening") and not self.text
+        return not self.expanded and self.state == "ready" and not self.text   # "listening" shows its label
 
     def _content_size(self):
         if not self.expanded:
@@ -535,6 +559,8 @@ class Hud(QWidget):
             self.text = _plain(cmd.get("text", ""))
         elif op == "face":                  # turn the pixel face on or off
             self.face = bool(cmd.get("on"))
+        elif op == "follow":                # follow the pointer, or stay put
+            self.cfg["follow_cursor"] = bool(cmd.get("on"))
         elif op == "mouth":                 # talking: loudness 0..1, or null when it stops
             v = cmd.get("v")
             self.mouth, self.mouth_t = (None if v is None else max(0.0, min(1.0, float(v)))), time.monotonic()

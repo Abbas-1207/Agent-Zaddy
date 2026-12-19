@@ -12,8 +12,9 @@ Linux that works with Claude, OpenRouter (including free models), Ollama, LM Stu
 *Formerly OpenDive. An independent project, not affiliated with or endorsed by OpenAI.*
 
 [Download](https://github.com/ReallyFloppyPenguin/OpenSkydive/releases/latest) ·
-[Website](https://reallyfloppypenguin.github.io/OpenSkydive/) · [FAQ](#faq) ·
-[OpenSkydive vs Skydive vs Freefall](#openskydive-vs-skydive-vs-freefall) · [Plugins](#plugins)
+[Website](https://reallyfloppypenguin.github.io/OpenSkydive/) ·
+[Guide](https://reallyfloppypenguin.github.io/OpenSkydive/docs/) · [FAQ](#faq) ·
+[OpenSkydive vs Skydive vs Freefall](#openskydive-vs-skydive-vs-freefall) · [MCP](#mcp) · [Plugins](#plugins)
 
 Type or speak a request. OpenSkydive watches your screen continuously and starts clicking
 and typing while the model is still writing its answer. Move your mouse and it backs off;
@@ -55,7 +56,8 @@ type an answer.
 <p align="center"><img src="docs/app-run.png" width="32%" alt="The app's Run page"> <img src="docs/app-history.png" width="32%" alt="The app's History page"> <img src="docs/app-settings.png" width="32%" alt="The app's Settings page"></p>
 
 <p align="center"><sub><b>The app</b> (<code>openskydive-app</code>): run requests, read past sessions, and change settings.
-Black and white, in light or dark (or matching your desktop), saved as you go. Text meets WCAG AA contrast, control borders meet 3:1, every control has a keyboard focus ring and a screen-reader name, and Reduce motion applies to the app as well as the pill.</sub></p>
+Black and white, in light or dark (or matching your desktop), saved as you go. Everyday settings are on
+the Settings page; fine-tuning, safety, privacy, plugins and MCP are on Advanced. Text meets WCAG AA contrast, control borders meet 3:1, every control has a keyboard focus ring and a screen-reader name, and Reduce motion applies to the app as well as the pill.</sub></p>
 
 A real run on a sandbox display, using Claude Haiku via the Claude Code CLI. An `xmessage` dialog
 offered Cancel / Later / Install update, and its exit code confirmed "Install update" was clicked.
@@ -416,9 +418,27 @@ screen is the pill at 2×. The GIF is silent; <a href="docs/demo-talk.mp4"><b>th
 
 **Talking back (optional).** Settings → Voice → *Talk back when I speak*: when you speak a request, OpenSkydive
 answers out loud (its updates, questions and the final summary), and the face's mouth moves with the words.
-Typed requests stay silent, and speaking again cuts it off. It uses Piper, a natural voice that runs on your computer
-(downloaded once, about 60 MB), or the system voice until then. The microphone ignores it while it talks.
+Typed requests stay silent, and speaking again cuts it off. The microphone ignores it while it talks.
 CLI: `--talk-back`.
+
+**Voices.** Settings → Voice → *Voice* has eleven, all running on your computer: five
+[Piper](https://github.com/OHF-Voice/piper1-gpl) voices (US and British, about 60 MB each), five
+[Kokoro](https://github.com/thewh1teagle/kokoro-onnx) voices (more natural; about 115 MB for all of them), and the
+system voice. Each downloads once, the first time it's used; until then it uses the system voice.
+CLI: `--tts-voice kokoro:af_heart`, `--tts-voice piper:en_GB-alan-medium`, `--tts-voice system`.
+
+**"Hey Sky".** Settings → Voice → *Wake word*: it only responds to speech that starts with "Hey Sky" ("Hey Sky, open
+my email"), or to whatever you say in the 8 seconds after a bare "Hey Sky". Everything else is ignored. It's detected on
+your computer by the same Whisper model, and accepts the ways Whisper hears it ("Hey Skye", "Hi Sky", "Okay Sky").
+With synthetic voices it caught 15 of 16 wake phrases and never fired on sentences without one ("The sky is blue
+today", "Skip this song"). The pill says **Listening** only while you're actually talking (with the wake word: once
+it has heard it). CLI: `--wake`.
+
+**Smooth mouse movement.** Settings → Speed: the pointer glides along a gentle curve to each target, easing in and
+out, instead of jumping. It's easier to follow and adds about a quarter of a second per move. CLI: `--smooth`.
+
+**The pill follows the cursor.** Settings → Advanced → The pill → *Follow the cursor*: the pill stays just below and
+to the right of the mouse pointer, flipping sides near the screen edges and never sitting under the pointer.
 
 **Progress and Resume.** For long multi-step work the pill shows a progress bar
 (`{"a":"progress","value":0.4,"text":"2 of 5 files"}`), and a check-in counts down to its next look. After you press
@@ -436,6 +456,48 @@ in background mode*. Esc Esc can't reach that screen, so use Stop. Needs `xvfb` 
   `{"a":"remember","text":…}`, and reads them at the start of each session. They're kept only on your computer,
   in `~/.openskydive/memory.md`. You can view, edit or clear them in Settings. Anything that looks like a password, code,
   key or card number is refused. CLI: `--memory`.
+- **Windows.** The agent can show results in a window of its own: a table of prices, a chart, a summary to keep on
+  screen. It writes the content in Python (`{"a":"window","id":"…","title":"…","python":"win.table(rows)"}`) with
+  helpers for Markdown, tables, images and any PySide6 widget. The window has the app's frame, icon, background and
+  fonts and follows the theme. Each runs in its own process; if the code fails, the error goes back to the agent
+  to fix. Code that could change files, run programs or go online waits through the usual countdown and review.
+  CLI: `--windows`. [More](docs/guide/windows.md).
+- **Camera.** The agent can look through your webcam when it helps ("what am I holding up?", "read the code on this
+  card"): `{"a":"camera"}` adds one picture to its next look. The camera opens only when asked and closes 20 seconds
+  later; pictures are never saved. *Which camera* takes a number, or a video file for testing. In a test with a
+  generated video of a card reading "CODE 4271", Claude Haiku read it back in 3.0 s. CLI: `--camera`.
+  [More](docs/guide/camera.md).
+
+<p align="center"><img src="docs/app-window.png" width="460" alt="A window made by OpenSkydive: a table of the four largest planets with their diameters"></p>
+
+<p align="center"><sub><b>A window the agent made</b> for <i>"Show me a window with a table of the four largest
+planets and their diameters"</i> (Claude Haiku, 3.5 s, one action).</sub></p>
+
+## MCP
+
+OpenSkydive speaks [MCP](https://modelcontextprotocol.io) both ways.
+
+**It can use MCP servers.** Settings → Advanced → MCP → *Edit*, and paste the `mcpServers` JSON that Claude Desktop or
+Cursor use:
+
+```json
+{ "mcpServers": { "github": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"],
+                              "env": { "GITHUB_PERSONAL_ACCESS_TOKEN": "…" } } } }
+```
+
+The servers start with each task, and their tools are listed next to clicking and typing; the agent calls one with
+`{"a":"mcp","server":"github","tool":"search_repositories","args":{…}}`. Add `"disabled": true` to switch one off;
+`--no-mcp` skips them all. Local (stdio) servers are supported.
+
+**Other agents can use it.** `openskydive mcp` is an MCP server with `run_task(task)` (does it on your screen and
+returns the summary) and `screenshot()`:
+
+```bash
+claude mcp add openskydive -- openskydive mcp
+```
+
+Both sides were tested against the official MCP Python SDK: our client with an SDK-built server, and the SDK's client
+with ours. [More](docs/guide/mcp.md).
 
 ## Plugins
 
@@ -539,7 +601,9 @@ The model replies only with JSON objects, one per line:
 ```
 
 Also available: `double_click`, `right_click`, `"keys":"backspace*5"` repeats, and `"confirm":"why"` on
-any action that sends, buys or deletes. `heard` is used for transcribed speech.
+any action that sends, buys or deletes. `heard` is used for transcribed speech. Depending on settings:
+`ask`, `progress`, `later`, `schedule`, `remember`, `mcp` (a tool on an MCP server), `window` (Beta), `camera` (Beta),
+and any plugin's actions.
 
 ## Layout
 
@@ -558,18 +622,22 @@ openskydive/config.py    saved settings (~/.openskydive/config.json), shared by 
 openskydive/ui_style.py  monochrome palette + bundled Inter font (assets/fonts, SIL OFL)
 openskydive/overlay.py   HUD client + Tk fallback HUD
 openskydive/audio.py     microphone (sounddevice / arecord / WAV file) + VAD segmentation, partials
-openskydive/transcribe.py local faster-whisper / remote ASR, caption + final pipeline
+openskydive/transcribe.py local faster-whisper / remote ASR, caption + final pipeline, "Hey Sky" wake word
 openskydive/transcript.py the Markdown session transcript
 openskydive/cli.py       the `openskydive` command
-openskydive/tts.py       talking back (Piper or the system voice), lip-sync levels for the face
+openskydive/tts.py       talking back (Piper, Kokoro or the system voice), lip-sync levels for the face
 openskydive/plugins.py   plugin discovery (without running them), loading, the action registry
 openskydive/memory.py    Beta memory (~/.openskydive/memory.md)
 openskydive/schedule.py  check-ins and schedules (~/.openskydive/schedule.json), "are you using the computer"
 openskydive/background.py Beta background screen (Xvfb + its own browser profile)
 openskydive/update.py    release check, verified download, swap-and-restart
+openskydive/mcp.py       MCP client (tools from servers in Settings) and the `openskydive mcp` server
+openskydive/window.py    Beta windows: the agent's Python in a themed window of its own
+openskydive/camera.py    Beta camera: one webcam picture on request (OpenCV)
 bench/run.py          desktop / browser / real-site benchmark, dive vs classic
 bench/report.py       result JSON → markdown tables
 bench/web/            the local browser task pages
+docs/guide/            the guide (also on the website)
 packaging/            PyInstaller entry point, build script, and the installers (.exe, .dmg, .deb, .AppImage)
 tests/                unit tests, per-OS smoke test, sandbox end-to-end test
 .github/workflows/    CI on Linux, Windows and macOS
@@ -660,6 +728,11 @@ transcript (what you asked, what it did) on your computer only.
 On the 8 benchmark tasks it finishes in 7.1 s on average, with the first action of each step about 0.7 to 1.1 s
 after it looks. That's about 37% faster than the classic screenshot-per-action approach. See [Benchmarks](#benchmarks).
 
+### Does it support MCP?
+Yes, both ways. Add MCP servers in Settings → Advanced → MCP (the same JSON as Claude Desktop or Cursor) and the agent
+can call their tools. And `openskydive mcp` lets Claude Code, Cursor or Claude Desktop ask OpenSkydive to do things on
+your screen. See [MCP](#mcp).
+
 ### Can I add my own actions?
 Yes, with [plugins](#plugins): one Python file adds an action, such as calling an API.
 
@@ -677,3 +750,12 @@ OpenSkydive is an independent project. It isn't affiliated with or endorsed by O
 MIT
 
 The bundled Inter font (`openskydive/assets/fonts`) is © The Inter Project Authors, under the SIL Open Font License 1.1.
+
+## Contributors
+
+Thanks to everyone who has helped build OpenSkydive. [Contribute](https://github.com/ReallyFloppyPenguin/OpenSkydive/pulls),
+[report a bug or ask for a feature](https://github.com/ReallyFloppyPenguin/OpenSkydive/issues/new/choose).
+
+<a href="https://github.com/ReallyFloppyPenguin/OpenSkydive/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=ReallyFloppyPenguin/OpenSkydive" alt="Contributors to OpenSkydive">
+</a>

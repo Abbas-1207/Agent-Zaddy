@@ -130,10 +130,32 @@ class Stopped(Exception):
     pass
 
 
+def smooth_path(start, end, hz: int = 120):
+    """Points for a human-looking glide: ease-in-out timing along a gentle arc.
+    0.18 s for short hops up to 0.5 s across the screen."""
+    import math
+    (sx, sy), (tx, ty) = start, end
+    dx, dy = tx - sx, ty - sy
+    dist = math.hypot(dx, dy)
+    dur = min(0.5, 0.18 + dist / 2400)
+    n = max(2, int(dur * hz))
+    bend = min(60.0, dist * 0.12)                      # sideways bulge, perpendicular to the line
+    nx, ny = (-dy / dist, dx / dist) if dist else (0.0, 0.0)
+    pts = []
+    for i in range(1, n + 1):
+        u = i / n
+        e = 4 * u ** 3 if u < 0.5 else 1 - (-2 * u + 2) ** 3 / 2     # ease in-out (cubic)
+        arc = math.sin(math.pi * e) * bend
+        pts.append((round(sx + dx * e + nx * arc), round(sy + dy * e + ny * arc)))
+    pts[-1] = (round(tx), round(ty))
+    return pts
+
+
 class Executor:
     def __init__(self, to_screen, cursor_speed: float = 6000.0, type_delay: float = 0.004):
         self.to_screen = to_screen
         self.cursor_speed = cursor_speed
+        self.smooth = False          # glide like a person: eased, slightly curved, ~0.2-0.5 s per move
         self.type_delay = type_delay
         self.m = mouse.Controller()
         from .platform import make_keyboard
@@ -205,6 +227,14 @@ class Executor:
         tx, ty = self.to_screen(x, y)
         sx, sy = self.m.position
         dist = ((tx - sx) ** 2 + (ty - sy) ** 2) ** 0.5
+        if self.smooth and dist > 2:
+            for p in smooth_path((sx, sy), (tx, ty)):
+                self._check()
+                self._inject()
+                self.m.position = p
+                self._last_injected_pos = p
+                time.sleep(1 / 120)
+            return
         steps = 1 if self.cursor_speed <= 0 else max(1, int(dist / self.cursor_speed / 0.008))
         for i in range(1, steps + 1):
             self._check()

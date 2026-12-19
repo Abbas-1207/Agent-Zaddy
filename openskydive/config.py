@@ -20,6 +20,11 @@ DEFAULTS: dict = {
     "language": "",
     "voice_pause": "normal",     # short | normal | long: how long a pause ends what you said
     "talk_back": False,          # speak replies aloud when you spoke to it
+    "smooth_mouse": False,       # glide the pointer instead of jumping
+    "tts_voice": "piper:en_US-lessac-medium",   # see tts.VOICES
+    "wake_word": False,          # only respond after "Hey Sky"
+    "camera": False,             # Beta: the agent can look through the webcam
+    "camera_device": "",         # "" = the first camera; a number or a video file also work
     "confirm_seconds": 3.0,
     "guard_model": None,         # None = the CLI's default reviewer; '' = off
     "transcripts": True,
@@ -27,7 +32,8 @@ DEFAULTS: dict = {
     "plugins": {},           # system | light | dark
     "overlay": True,
     "servers": {},               # provider -> base URL override (local servers)
-    "beta": {"background": False, "background_pill": False, "memory": False, "wait_for_idle": True},
+    "beta": {"background": False, "background_pill": False, "memory": False, "wait_for_idle": True,
+             "windows": False},
     "app": {                     # the desktop app's window, restored when it reopens
         "geometry": None,
         "page": 0,
@@ -36,6 +42,7 @@ DEFAULTS: dict = {
     "hud": {
         "reduce_motion": False,
         "face": False,           # a pixel face instead of the state glyph
+        "follow_cursor": False,  # the pill stays next to the mouse pointer
         "remember_position": True,
         "position": None,        # [x, y] of the pill's top-left, saved when you drag it
     },

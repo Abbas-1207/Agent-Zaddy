@@ -55,10 +55,16 @@ class Mic:
     captions); on_final(pcm, t_end) when an utterance ends at a pause. Without callbacks
     the finished utterance is put on `out` as ("audio", wav, t)."""
 
+    on_start = staticmethod(lambda: None)   # defaults, also for Mics made without __init__ (tests)
+    on_drop = staticmethod(lambda: None)
+
     def __init__(self, out: queue.Queue | None = None, pause_s: float = 1.2, min_speech_s: float = 0.35,
-                 max_utt_s: float = 30.0, device: str | None = None, muted=lambda: False,
+                 max_utt_s: float = 30.0, device: str | None = None, muted=lambda: False, on_start=None,
+                 on_drop=None,
                  on_partial=None, on_final=None, partial_every: float = 0.7):
         self.on_partial, self.on_final, self.partial_every = on_partial, on_final, partial_every
+        self.on_start = on_start or (lambda: None)    # you started talking
+        self.on_drop = on_drop or (lambda: None)      # it was too short to be speech
         self.finished = threading.Event()
         if device and str(device).startswith("file:"):
             self.backend = "file"
@@ -154,6 +160,7 @@ class Mic:
                     if voiced >= 3:
                         in_speech, speech, silent = True, pre[:], 0
                         next_partial = self.partial_every
+                        self.on_start()
                 else:
                     voiced = 0
                 continue
@@ -170,5 +177,7 @@ class Mic:
                         self.on_final(pcm, time.monotonic())
                     else:
                         self.out.put(("audio", pcm_to_wav(pcm), time.monotonic()))
+                else:
+                    self.on_drop()
                 in_speech, voiced, pre = False, 0, []
         self.finished.set()

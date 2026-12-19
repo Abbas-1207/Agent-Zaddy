@@ -1,8 +1,8 @@
 """Talking back: speak the agent's replies when you spoke to it.
 
-Uses Piper (a local neural voice, `pip install piper-tts`) when it's installed. The voice model
-(~60 MB) is downloaded once into ~/.openskydive/voices. Until then, or without Piper, it uses the
-system voice: `say` on macOS, SAPI on Windows, spd-say / espeak-ng on Linux.
+Neural voices that run on this computer: Piper (`piper-tts`, ~60 MB per voice) or Kokoro (`kokoro-onnx`,
+~115 MB for all its voices), downloaded once into ~/.openskydive/voices. Until then, or without them,
+it uses the system voice: `say` on macOS, SAPI on Windows, spd-say / espeak-ng on Linux.
 
 While it speaks, `speaking()` is true (the microphone ignores itself) and `on_level` gets the
 loudness every ~60 ms, so the pill's face can move its mouth in time with the words.
@@ -49,13 +49,41 @@ def speakable(text: str) -> str:
     return t
 
 
+# The voices in Settings → Voice. "piper:<voice>" and "kokoro:<voice>" are neural voices that run on
+# this computer (downloaded once); "system" is the operating system's own voice.
+VOICES = [
+    ("piper:en_US-lessac-medium", "Lessac: US, calm (Piper)"),
+    ("piper:en_US-amy-medium", "Amy: US, bright (Piper)"),
+    ("piper:en_US-ryan-medium", "Ryan: US, deep (Piper)"),
+    ("piper:en_GB-alan-medium", "Alan: British (Piper)"),
+    ("piper:en_GB-jenny_dioco-medium", "Jenny: British (Piper)"),
+    ("kokoro:af_heart", "Heart: US, warm (Kokoro)"),
+    ("kokoro:af_bella", "Bella: US (Kokoro)"),
+    ("kokoro:am_michael", "Michael: US (Kokoro)"),
+    ("kokoro:bf_emma", "Emma: British (Kokoro)"),
+    ("kokoro:bm_george", "George: British (Kokoro)"),
+    ("system", "The system voice"),
+]
+DEFAULT = "piper:" + VOICE
+KOKORO_FILES = {
+    "kokoro-v1.0.int8.onnx": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
+                             "kokoro-v1.0.int8.onnx",
+    "voices-v1.0.bin": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
+                       "voices-v1.0.bin",
+}
+
+
 class Speaker:
     """speak(text) queues a line; one plays at a time; stop() cuts it off."""
 
-    def __init__(self, home: Path, on_level=None, voice: str = VOICE):
-        self.home, self.on_level, self.voice_name = Path(home), on_level, voice
-        self._piper = None
-        self._piper_failed = False
+    def __init__(self, home: Path, on_level=None, voice: str = DEFAULT):
+        self.home, self.on_level = Path(home), on_level
+        voice = voice or DEFAULT
+        if ":" not in voice and voice != "system":
+            voice = "piper:" + voice                  # an old setting: just a Piper voice name
+        self.kind, _, self.voice_name = voice.partition(":")
+        self._synth = None                            # text -> (int16 numpy array, sample rate)
+        self._failed = self.kind == "system"
         self._q: list[str] = []
         self._cv = threading.Condition()
         self._stop = threading.Event()
@@ -92,8 +120,8 @@ class Speaker:
             p.terminate()
 
     def engine(self) -> str:
-        if self._load_piper():
-            return "piper"
+        if self._load():
+            return self.kind
         return _system_cmd("x")[0] if _system_cmd("x") else "none"
 
     # -- internals ---------------------------------------------------------------
@@ -105,12 +133,12 @@ class Speaker:
                 text = self._q.pop(0)
             self._stop.clear()
             try:
-                if self.record and not self._load_piper():   # recording: never out loud, wait for Piper
+                if self.record and not self._load():  # recording: never out loud, wait for the voice
                     t0 = time.monotonic()
-                    while self._downloading and time.monotonic() - t0 < 120:
+                    while self._downloading and time.monotonic() - t0 < 300:
                         time.sleep(0.2)
-                if self._load_piper():
-                    self._say_piper(text)
+                if self._load():
+                    self._say_neural(text)
                 elif not self.record:
                     self._say_system(text)
             except Exception as e:                    # never let speech take the agent down
@@ -127,53 +155,97 @@ class Speaker:
         d.mkdir(parents=True, exist_ok=True)
         return d
 
+    def _fetch_later(self, fn):
+        if not self._downloading:                     # in the background; the system voice meanwhile
+            self._downloading = True
+
+            def run():
+                try:
+                    fn()
+                except Exception as e:
+                    print(f"openskydive · couldn't download the voice ({e}); using the system voice",
+                          file=sys.stderr)
+                    self._failed = True
+                finally:
+                    self._downloading = False
+            threading.Thread(target=run, daemon=True, name="tts-download").start()
+
+    def _load(self):
+        if self._synth is not None or self._failed:
+            return self._synth
+        try:
+            if self.kind == "kokoro":
+                self._synth = self._load_kokoro()
+            else:
+                self._synth = self._load_piper()
+        except ImportError:
+            self._failed = True
+        except Exception as e:
+            print(f"openskydive · the {self.kind} voice didn't load ({e}); using the system voice", file=sys.stderr)
+            self._failed = True
+        return self._synth
+
     def _load_piper(self):
-        if self._piper is not None or self._piper_failed:
-            return self._piper
         try:
             from piper_tts import PiperVoice
-        except Exception:
-            try:
-                import warnings
-                with warnings.catch_warnings():
-                    warnings.simplefilter("ignore")
-                    from piper import PiperVoice  # older name
-            except Exception:
-                self._piper_failed = True
-                return None
+        except ImportError:
+            import warnings
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                from piper import PiperVoice  # older name
         model = self._voices() / f"{self.voice_name}.onnx"
         if not model.exists() or not model.with_suffix(".onnx.json").exists():
-            if not self._downloading:             # fetch it in the background; system voice meanwhile
-                self._downloading = True
-                threading.Thread(target=self._download, daemon=True, name="tts-download").start()
+            def get():
+                try:
+                    from piper_tts.download_voices import download_voice
+                except ImportError:
+                    from piper.download_voices import download_voice
+                download_voice(self.voice_name, self._voices())
+            self._fetch_later(get)
             return None
-        try:
-            self._piper = PiperVoice.load(str(model))
-        except Exception as e:
-            print(f"openskydive · the Piper voice didn't load ({e}); using the system voice", file=sys.stderr)
-            self._piper_failed = True
-        return self._piper
-
-    def _download(self):
-        try:
-            try:
-                from piper_tts.download_voices import download_voice
-            except Exception:
-                from piper.download_voices import download_voice
-            download_voice(self.voice_name, self._voices())
-        except Exception as e:
-            print(f"openskydive · couldn't download the voice ({e}); using the system voice", file=sys.stderr)
-            self._piper_failed = True
-        finally:
-            self._downloading = False
-
-    def _say_piper(self, text: str):
         import numpy as np
-        chunks = list(self._piper.synthesize(text))
-        if not chunks or self._stop.is_set():
+        voice = PiperVoice.load(str(model))
+
+        def synth(text):
+            chunks = list(voice.synthesize(text))
+            if not chunks:
+                return np.zeros(0, np.int16), 22050
+            return np.concatenate([c.audio_int16_array for c in chunks]).astype(np.int16), chunks[0].sample_rate
+        return synth
+
+    def _load_kokoro(self):
+        from kokoro_onnx import Kokoro
+        d = self._voices() / "kokoro"
+        d.mkdir(exist_ok=True)
+        if not all((d / f).exists() for f in KOKORO_FILES):
+            def get():
+                import httpx
+                for name, url in KOKORO_FILES.items():
+                    if (d / name).exists():
+                        continue
+                    part = d / (name + ".part")
+                    with httpx.stream("GET", url, follow_redirects=True, timeout=httpx.Timeout(60, connect=15)) as r:
+                        r.raise_for_status()
+                        with open(part, "wb") as fh:
+                            for chunk in r.iter_bytes(1 << 16):
+                                fh.write(chunk)
+                    part.replace(d / name)
+            self._fetch_later(get)
+            return None
+        import numpy as np
+        k = Kokoro(str(d / "kokoro-v1.0.int8.onnx"), str(d / "voices-v1.0.bin"))
+        lang = "en-gb" if self.voice_name.startswith("b") else "en-us"
+
+        def synth(text):
+            samples, rate = k.create(text, voice=self.voice_name, speed=1.0, lang=lang)
+            return (np.clip(samples, -1, 1) * 32767).astype(np.int16), rate
+        return synth
+
+    def _say_neural(self, text: str):
+        import numpy as np
+        audio, rate = self._synth(text)
+        if not len(audio) or self._stop.is_set():
             return
-        rate = chunks[0].sample_rate
-        audio = np.concatenate([c.audio_int16_array for c in chunks]).astype(np.int16)
         frame = int(rate * FRAME_S)
         levels = [float(np.sqrt(np.mean(audio[i:i + frame].astype(np.float32) ** 2)))
                   for i in range(0, len(audio), frame)]
@@ -252,4 +324,15 @@ if __name__ == "__main__":                       # `python -m openskydive.tts --
         print("piper: ok")
     except Exception as e:
         print(f"piper: missing ({e})")
+    try:
+        from kokoro_onnx.tokenizer import Tokenizer
+        assert Tokenizer().phonemize("hello", "en-us").strip()     # the bundled espeak-ng really loads
+        print("kokoro: ok")
+    except Exception as e:
+        print(f"kokoro: missing ({e})")
+    try:
+        import cv2  # noqa: F401
+        print("camera: ok")
+    except Exception as e:
+        print(f"camera: missing ({e})")
     print("system voice:", (_system_cmd("x") or ["none"])[0])

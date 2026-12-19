@@ -103,6 +103,8 @@ class Settings:
     coords: str = "norm1000"      # norm1000 (most VLMs are trained on this) | pixel
     memory: bool = False          # beta: learn and recall facts about the user (memory.py)
     background: bool = False      # beta: working on a private background screen (background.py)
+    camera: bool = False          # beta: may look through the webcam (camera.py)
+    windows: bool = False         # beta: may open windows of its own, written in Python (window.py)
 
 
 @dataclass
@@ -221,10 +223,14 @@ class Agent:
     def __init__(self, client, stream: ScreenStream, executor: Executor, overlay, settings: Settings,
                  inbox: queue.Queue, reviewer=None, asr=None, audio_native: bool = False,
                  trace_dir: str | None = None, log=print, transcript=None, idle_state: str = "ready",
-                 plugins=None):
+                 plugins=None, mcp=None):
         self.c, self.s, self.x, self.ov, self.cfg = client, stream, executor, overlay, settings
         self.plugins = plugins                 # plugins.Registry: extra actions from enabled plugins
         self.speaker = None                    # tts.Speaker: talk back when you spoke (Settings → Voice)
+        self.mcp = mcp                         # mcp.Hub: tools from the MCP servers in Settings
+        self.camera = None                     # camera.Camera (Beta): {"a":"camera"} looks through the webcam
+        self.windows = None                    # window.Windows (Beta): {"a":"window"} shows the agent's own window
+        self._camera_shot = None               # a camera frame waiting to go into the next look
         self.last_source = "typed"
         self.inbox, self.reviewer, self.asr, self.audio_native = inbox, reviewer, asr, audio_native
         self.log = log
@@ -284,6 +290,18 @@ class Agent:
 
     def _extra_actions(self) -> str:
         out = self.plugins.prompt_actions() if self.plugins else ""
+        if self.mcp:
+            out += self.mcp.prompt_actions()
+        if getattr(self.cfg, "windows", False):
+            out += ('{"a":"window","id":"ID","title":"T","python":"CODE"}  show results in a window of your own '
+                    '(same id replaces it). CODE is Python run with `win`: win.markdown(md), win.text(s), '
+                    'win.table(rows, headers=[...]), win.image(path|PIL image|matplotlib figure), win.html(s), '
+                    'win.add(any PySide6 widget), win.resize(w, h); Qt, QtWidgets, QtGui, QtCore are imported. '
+                    'Use it for tables, charts, comparisons or a summary worth keeping on screen. The result '
+                    'says "open" or gives the error to fix\n')
+        if getattr(self.cfg, "camera", False):
+            out += ('{"a":"camera"}                               look through the webcam: the next look '
+                    'includes a camera picture (things in the room, something the user holds up)\n')
         if self.cfg.memory:
             out += '{"a":"remember","text":"..."}               save a lasting fact about the user for later sessions\n'
         if self.cfg.background:
@@ -341,6 +359,11 @@ class Agent:
             if kind == "audio":
                 parts.append({"type": "input_audio", "input_audio": {
                     "data": base64.b64encode(payload).decode(), "format": "wav"}})
+        if self._camera_shot:                  # what the webcam saw, before the screen frames
+            parts.append({"type": "text", "text": "Camera picture (webcam, just now):"})
+            parts.append({"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + self._camera_shot}})
+            parts.append({"type": "text", "text": "Screen frames:"})
+            self._camera_shot = None
         for i, f in enumerate(frames):
             # Older frames only show motion/progress: half resolution keeps the input small
             # (faster time-to-first-token); the newest frame stays full size for precise pointing.
@@ -412,6 +435,26 @@ class Agent:
             self.tx.event(r[:300])
             self._chunk_break = True           # let the model read the result before it goes on
             return r
+        if kind == "camera":
+            if not self.camera:
+                return "camera: not available (turn on Camera in Settings → Beta)"
+            self.ov.state("acting", "Looking through the camera")
+            try:
+                self._camera_shot = self.camera.jpeg_b64()
+            except Exception as e:
+                return f"camera failed: {e}"
+            self.log("  📷 camera picture taken")
+            self.tx.event("looked through the camera")
+            self._chunk_break = True           # look now, with the picture
+            return "camera picture taken: it is in your next look"
+        if kind == "mcp" and self.mcp:
+            server, tool = str(a.get("server", "")), str(a.get("tool", ""))
+            self.ov.state("acting", f"Using {server}: {tool}")
+            r = f"mcp {server}.{tool} → " + self.mcp.call(server, tool, a.get("args") or {})
+            self.log(f"  🔌 {r[:160]}")
+            self.tx.event(r[:300])
+            self._chunk_break = True           # let the model read the result
+            return r
         if kind == "progress":
             try:
                 v = float(a.get("value", -1))
@@ -481,6 +524,16 @@ class Agent:
                 self.tx.event("cancelled by the user")
                 return f"CANCELLED by user: {kind}"
 
+        if kind == "window":
+            if not self.windows:
+                return "window: not available (turn on Windows in Settings → Beta)"
+            title = str(a.get("title") or "OpenSkydive")[:80]
+            self.ov.state("acting", f"Showing \u201c{title}\u201d")
+            r = self.windows.show(str(a.get("id") or "main"), title, str(a.get("python") or ""))
+            self.log(f"  🪟 {r[:200]}")
+            self.tx.event(f"window: {r[:300]}")
+            self._chunk_break = True           # look at the window (or fix the error) before going on
+            return r
         self.ov.state("waiting" if kind == "wait" else "acting", _describe(a))
         try:
             res = self.x.run(a)

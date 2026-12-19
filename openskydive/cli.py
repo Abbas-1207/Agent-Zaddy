@@ -30,6 +30,11 @@ def _utf8_streams():
 
 def main(argv=None):
     _utf8_streams()
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == ["mcp"]:                       # `openskydive mcp`: be an MCP server for other agents
+        from .mcp import serve
+        serve()
+        return 0
     p = argparse.ArgumentParser(prog="openskydive", description=__doc__)
     p.add_argument("task", nargs="*", help="what to do (omit for interactive mode)")
     p.add_argument("--model", default=None,
@@ -65,9 +70,29 @@ def main(argv=None):
     p.add_argument("--memory", dest="memory", action="store_true", default=None,
                    help="beta: remember facts about you between sessions (~/.openskydive/memory.md)")
     p.add_argument("--no-memory", dest="memory", action="store_false")
+    p.add_argument("--smooth", dest="smooth", action="store_true", default=None,
+                   help="move the mouse smoothly, like a person (Settings, Speed)")
+    p.add_argument("--no-smooth", dest="smooth", action="store_false")
+    from . import __version__
+    p.add_argument("--version", action="version", version=f"openskydive {__version__}")
+    p.add_argument("--windows", dest="windows", action="store_true", default=None,
+                   help="let it show results in windows of its own (Settings, Beta)")
+    p.add_argument("--no-windows", dest="windows", action="store_false")
+    p.add_argument("--camera", dest="camera", action="store_true", default=None,
+                   help="let it look through the webcam when useful (Settings, Beta)")
+    p.add_argument("--no-camera", dest="camera", action="store_false")
+    p.add_argument("--camera-device", default=None, metavar="DEV",
+                   help="which camera: a number, or a video file (default: the first camera)")
+    p.add_argument("--wake", dest="wake", action="store_true", default=None,
+                   help='only respond to speech that starts with "Hey Sky" (Settings, Voice)')
+    p.add_argument("--no-wake", dest="wake", action="store_false")
+    p.add_argument("--tts-voice", default=None, metavar="VOICE",
+                   help="voice for talking back: piper:<voice>, kokoro:<voice> or system (Settings, Voice)")
     p.add_argument("--talk-back", dest="talk_back", action="store_true", default=None,
                    help="when you speak to it, it answers out loud (Settings, Voice)")
     p.add_argument("--no-talk-back", dest="talk_back", action="store_false")
+    p.add_argument("--no-mcp", dest="mcp", action="store_false", default=True,
+                   help="don't connect to the MCP servers in Settings")
     p.add_argument("--no-plugins", dest="plugins", action="store_false", default=True,
                    help="don't load plugins (turn them on in Settings, Plugins)")
     p.add_argument("--no-schedules", dest="schedules", action="store_false", default=True,
@@ -158,6 +183,7 @@ def main(argv=None):
     stream = ScreenStream(fps=6 if args.speed == "fastest" else 4, max_side=sp["max_side"],
                           display=args.display).start()
     ex = Executor(stream.to_screen, cursor_speed=sp["cursor"])
+    ex.smooth = bool(args.smooth if args.smooth is not None else config.load().get("smooth_mouse"))
     ex.start_listeners()
     inbox: queue.Queue = queue.Queue()
     # In background mode the pill lives on the user's screen; click rings would land in the wrong place.
@@ -173,10 +199,21 @@ def main(argv=None):
     else:
         ov.attach(stream)
     ov.state("listening" if args.voice else "ready")
+    use_win = bool(args.windows if args.windows is not None else (config.load().get("beta") or {}).get("windows"))
+    cam = None
+    use_cam = args.camera if args.camera is not None else bool(config.load().get("camera"))
+    if use_cam:
+        from . import camera as _camera
+        ok, why = _camera.available()
+        if ok:
+            cam = _camera.Camera(args.camera_device if args.camera_device is not None
+                                 else config.load().get("camera_device") or "")
+        else:
+            print(f"openskydive · camera: {why}", file=sys.stderr)
     settings = Settings(mode=args.mode, frames=sp["frames"], jpeg_quality=sp["jpeg"],
                         settle_quiet=sp["quiet"], max_steps=args.max_steps,
                         confirm_seconds=args.confirm_seconds, coords=native_coords(model),
-                        memory=args.memory, background=bool(bg),
+                        memory=args.memory, background=bool(bg), camera=bool(cam), windows=use_win,
                         desktop=(f"a private background screen ({bg.size[0]}x{bg.size[1]}, no taskbar) with a web "
                                  f"browser" if bg else ""))
     from .transcript import Transcript
@@ -193,16 +230,29 @@ def main(argv=None):
             print(f"openskydive · {msg}", file=sys.stderr)
         if reg:
             print(f"openskydive · plugins: {', '.join(sorted(reg.actions))}", file=sys.stderr)
+    hub = None
+    servers = config.load().get("mcp_servers") or {}
+    if servers and args.mcp:
+        from .mcp import Hub
+        hub = Hub(servers, log=lambda m: print(m, file=sys.stderr))
+        if hub:
+            print("openskydive · MCP: " + ", ".join(f"{n} ({len(sv.tools)} tools)"
+                                                   for n, sv in hub.servers.items()), file=sys.stderr)
     agent = Agent(client, stream, ex, ov, settings, inbox, reviewer=reviewer, asr=asr,
                   audio_native=audio_native and args.voice and transcriber is None, trace_dir=args.trace,
-                  transcript=transcript, idle_state="listening" if args.voice else "ready",
-                  plugins=reg or None)
+                  transcript=transcript, idle_state="ready",
+                  plugins=reg or None, mcp=hub or None)
     agent.background = bg
+    agent.camera = cam
+    if use_win:
+        from .window import Windows
+        agent.windows = Windows(display=bg.display if bg and hasattr(bg, "display") else None)
     if args.talk_back is None:
         args.talk_back = bool(config.load().get("talk_back"))
     if args.talk_back and args.voice:
         from . import config as _config, tts
-        agent.speaker = tts.Speaker(_config.home(), on_level=ov.mouth if hasattr(ov, "mouth") else None)
+        agent.speaker = tts.Speaker(_config.home(), on_level=ov.mouth if hasattr(ov, "mouth") else None,
+                                    voice=args.tts_voice or _config.load().get("tts_voice") or tts.DEFAULT)
     agent.schedules = args.schedules and (args.interactive or args.voice or not args.task)
     agent.defer_when_busy = bool(beta.get("wait_for_idle", True))
 
@@ -224,9 +274,54 @@ def main(argv=None):
                 print(f"\r\033[K🗣  you: {text}   ({latency:.2f}s after you paused)", flush=True)
                 ov.you(text)
 
-            voice = VoicePipeline(transcriber, inbox, on_partial=show_partial, on_final=show_final).start()
+            from .transcribe import WakeGate
+            wake = args.wake if args.wake is not None else bool(config.load().get("wake_word"))
+            gate = WakeGate() if wake else None
+            shown = {"listening": False}
+
+            def idle():
+                return not agent.goal              # only touch the pill when no task is running
+
+            def listening():
+                if idle() and not shown["listening"]:
+                    shown["listening"] = True
+                    ov.state("listening", "")
+
+            def not_listening():
+                if shown["listening"] and idle():
+                    ov.state("ready", "")
+                shown["listening"] = False
+
+            def on_start():                      # you started talking
+                if not gate:
+                    listening()
+
+            def show_partial2(text):
+                listening()                      # with a wake word: only once it's been heard
+                show_partial(text)
+
+            def show_final2(text, latency):
+                shown["listening"] = False       # the agent takes it from here
+                show_final(text, latency)
+
+            def on_ignored(text):
+                if gate and gate.armed():        # "Hey Sky" on its own: listening for the request
+                    listening()
+                    print("\r\033[K🎙  Hey Sky: listening…", flush=True)
+
+                    def expire():
+                        if not gate.armed():
+                            not_listening()
+                    threading.Timer(gate.ARMED_S + 0.3, expire).start()
+                else:
+                    not_listening()
+
+            voice = VoicePipeline(transcriber, inbox, on_partial=show_partial2, on_final=show_final2,
+                                  gate=gate, on_ignored=on_ignored).start()
             mic = Mic(device=device, on_partial=voice.partial, on_final=voice.final, pause_s=pause_s,
-                      muted=_speaking).start()
+                      muted=_speaking, on_start=on_start, on_drop=not_listening).start()
+            if gate:
+                print("🎙  say \u201cHey Sky\u201d to start a request", flush=True)
         else:
             mic = Mic(inbox, device=device, pause_s=pause_s, muted=_speaking).start()
         print("🎙  listening… (speak your request; Esc Esc stops a task)")
@@ -292,6 +387,11 @@ def main(argv=None):
         if ov.enabled and not quitting.is_set() and not interactive:
             time.sleep(3.0)                   # a one-off task: let its final message on the pill be read
         stream.stop(); ex.stop_listeners(); ov.close()
+        if hub:
+            hub.close()
+        if cam:
+            cam.close()
+        # the agent's windows stay open after the task (that's the point); they close on their own
         if bg:
             # Input listeners and the X connection die with the private screen: their shutdown
             # complaints aren't the user's business.

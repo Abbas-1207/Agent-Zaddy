@@ -44,7 +44,8 @@ def main():
            "--collect-submodules", "pynput",
            "--exclude-module", "playwright", "--exclude-module", "pytest",
            "--add-data", f"{icon}{sep}openskydive/assets"]
-    for pkg in ("faster_whisper", "ctranslate2", "_sounddevice_data", "piper_tts", "onnxruntime"):
+    for pkg in ("faster_whisper", "ctranslate2", "_sounddevice_data", "piper_tts", "onnxruntime",
+                "kokoro_onnx", "espeakng_loader", "phonemizer", "cv2"):
         try:
             __import__(pkg)
             cmd += ["--collect-all", pkg]
@@ -65,6 +66,19 @@ def main():
         exe = dist / NAME / (NAME + (".exe" if sys.platform == "win32" else ""))
     compat = exe.with_name("OpenDive" + exe.suffix)
     shutil.copy2(exe, compat)
+    if sys.platform == "darwin":
+        # macOS ends an app that opens the microphone or camera without saying why in Info.plist.
+        import plistlib
+        app = dist / f"{NAME}.app"
+        info = app / "Contents" / "Info.plist"
+        with open(info, "rb") as fh:
+            pl = plistlib.load(fh)
+        pl["NSMicrophoneUsageDescription"] = "OpenSkydive listens when you talk to it. Audio stays on this Mac."
+        pl["NSCameraUsageDescription"] = "OpenSkydive looks through the camera when you ask it to (Beta: Camera)."
+        pl["NSAppleEventsUsageDescription"] = "OpenSkydive controls apps for you when you ask it to."
+        with open(info, "wb") as fh:
+            plistlib.dump(pl, fh)
+        subprocess.run(["codesign", "--force", "--deep", "--sign", "-", str(app)], check=True)   # re-seal, ad hoc
     if sys.platform == "darwin":
         out = dist / f"{stem}.zip"     # ditto keeps the .app's symlinks and permissions
         subprocess.run(["ditto", "-c", "-k", "--keepParent", str(dist / f"{NAME}.app"), str(out)], check=True)

@@ -1,0 +1,86 @@
+name: Bug report
+description: Something doesn't work the way it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. Please don't paste API keys, and check screenshots and transcripts for anything
+        private before you attach them.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you asked it to do, what it did, and what you expected instead.
+      placeholder: I asked it to … and it …
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen?
+      description: Steps, starting from opening the app.
+      placeholder: |
+        1. Open OpenSkydive
+        2. …
+    validations:
+      required: false
+  - type: input
+    id: version
+    attributes:
+      label: OpenSkydive version
+      description: Settings → Updates shows it, or run `openskydive --version`.
+      placeholder: "0.6.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: System
+      options:
+        - Windows 11
+        - Windows 10
+        - macOS
+        - Linux (X11)
+        - Linux (Wayland)
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install it?
+      options:
+        - Windows installer (.exe)
+        - macOS (.dmg)
+        - .deb
+        - AppImage
+        - From source (pip)
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model
+      description: Settings → Model, for example "Claude Code, Sonnet" or "OpenRouter, google/gemma-4-31b-it:free".
+    validations:
+      required: false
+  - type: checkboxes
+    id: area
+    attributes:
+      label: Which parts are involved?
+      options:
+        - label: Clicking, typing or seeing the screen
+        - label: Voice, wake word or talking back
+        - label: The pill
+        - label: The app or Settings
+        - label: MCP, plugins, windows or camera
+        - label: Installing or updating
+  - type: textarea
+    id: logs
+    attributes:
+      label: Transcript or error
+      description: The end of the session transcript (History → the session), or the error from the terminal.
+      render: text
+    validations:
+      required: false

@@ -45,6 +45,12 @@ def assess(action: dict, recent_text: str = "") -> tuple[str, str]:
             return "block", f"destructive command pattern: {p}"
     if action.get("confirm"):
         return "confirm", str(action["confirm"])
+    if kind == "window":                    # the agent's own Python: check what it can touch
+        from .window import risky
+        why = risky(str(action.get("python", "")))
+        if why:
+            return "confirm", why
+        return "ok", ""
     if kind in ("key", "hotkey") and re.search(r"shift\+del", text.replace(" ", ""), re.I):
         return "confirm", "permanent delete (Shift+Delete)"
     # Enter/click right after typing something consequential, e.g. "rm file" + Enter

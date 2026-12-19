@@ -28,8 +28,10 @@ jobs:
         run: |
           mkdir -p _site
           cp site/* _site/
-          cp docs/demo-skyscanner.gif docs/app-run.png docs/icon.png _site/
+          cp docs/demo-skyscanner.gif docs/app-run.png docs/app-window.png docs/icon.png _site/
           cp docs/social-preview.png _site/social.png
+          pip install markdown
+          python docs/build_site_docs.py _site      # the guide: docs/guide/*.md → _site/docs/*.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

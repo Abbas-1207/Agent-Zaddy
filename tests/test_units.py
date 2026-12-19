@@ -182,3 +182,87 @@ def test_talk_back_text_is_speakable():
     long = "This is a sentence. " * 60
     out = speakable(long)
     assert len(out) <= 400 and out.endswith(".")
+
+
+def test_wake_word_gate():
+    from openskydive.transcribe import WakeGate
+    g = WakeGate()
+    assert g.filter("Hey Sky, open my email.") == "Open my email."
+    assert g.filter("High-skite play some music.") == "Play some music."      # how Whisper heard "Hi Sky"
+    assert g.filter("Hey Skate, what time is it?") == "What time is it?"
+    for other in ("What's the weather like today?", "Skip this song.", "Hey can you skip ahead?",
+                  "The sky is blue today.", ""):
+        assert g.filter(other) is None
+    assert g.filter("Hey Sky.") is None and g.armed()                         # "Hey Sky" … then the request
+    assert g.filter("Open the calendar.") == "Open the calendar." and not g.armed()
+    assert g.filter("Open the calendar.") is None                             # not armed any more
+    assert g.heard("Hey Sky, op") and not g.heard("open the")
+
+
+def test_smooth_mouse_path_eases_and_lands_exactly():
+    from openskydive.actions import smooth_path
+    pts = smooth_path((0, 0), (800, 300))
+    assert pts[-1] == (800, 300) and 20 <= len(pts) <= 61
+    steps = [abs(b[0] - a[0]) + abs(b[1] - a[1]) for a, b in zip([(0, 0)] + pts, pts)]
+    mid = len(steps) // 2
+    assert steps[0] < steps[mid] and steps[-1] < steps[mid]                   # slow, fast, slow
+    assert any(abs(y - x * 300 / 800) > 5 for x, y in pts[5:-5])               # a gentle arc, not a line
+
+
+def test_mcp_client_talks_to_our_own_server():
+    import sys
+    from openskydive.mcp import Hub
+    hub = Hub({"me": {"command": sys.executable, "args": ["-m", "openskydive.cli", "mcp"]},
+               "off": {"command": "does-not-exist", "disabled": True}}, log=lambda *a: None)
+    try:
+        assert list(hub.servers) == ["me"]                        # disabled servers aren't started
+        menu = hub.prompt_actions()
+        assert '"a":"mcp"' in menu and "me.run_task(" in menu and "me.screenshot(" in menu
+        assert "no tool" in hub.call("me", "no_such_tool", {})
+    finally:
+        hub.close()
+
+
+def test_window_code_safety_and_guard():
+    from openskydive import guard
+    from openskydive.window import risky
+    safe = "win.markdown('# Hi')\nwin.table([[1, 2]], headers=['a', 'b'])"
+    assert risky(safe) == "" and guard.assess({"a": "window", "python": safe})[0] == "ok"
+    for bad in ("import shutil; shutil.rmtree('x')", "import subprocess", "os.remove('a')",
+                "open('f', 'w').write('x')", "import urllib.request", "Path('a').unlink()", "eval('1')",
+                "p.write_text('x')", "__import__('os')"):
+        assert risky(bad), bad
+        assert guard.assess({"a": "window", "python": bad})[0] == "confirm", bad
+
+
+def test_camera_reads_frames_from_a_video_file(tmp_path):
+    import base64
+    import pytest
+    cv2 = pytest.importorskip("cv2")
+    import numpy as np
+    from openskydive.camera import Camera
+    path = str(tmp_path / "cam.avi")
+    vw = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*"MJPG"), 10, (1280, 720))
+    for i in range(5):
+        vw.write(np.full((720, 1280, 3), 40 * i, np.uint8))
+    vw.release()
+    cam = Camera(path)
+    try:
+        for _ in range(8):                                          # past the end: it loops
+            jpg = base64.b64decode(cam.jpeg_b64())
+            assert jpg[:2] == b"\xff\xd8"
+        img = cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_COLOR)
+        assert max(img.shape[:2]) <= 960                            # scaled down for the model
+    finally:
+        cam.close()
+
+
+def test_voice_names():
+    from openskydive import tts
+    keys = [k for k, _ in tts.VOICES]
+    assert tts.DEFAULT in keys and "system" in keys
+    assert any(k.startswith("kokoro:") for k in keys) and sum(k.startswith("piper:") for k in keys) >= 4
+    s = tts.Speaker("/tmp", voice="en_US-amy-medium")               # an old bare Piper name still works
+    assert (s.kind, s.voice_name) == ("piper", "en_US-amy-medium")
+    assert tts.Speaker("/tmp", voice="kokoro:bf_emma").kind == "kokoro"
+    assert tts.Speaker("/tmp", voice="system")._load() is None      # straight to the system voice

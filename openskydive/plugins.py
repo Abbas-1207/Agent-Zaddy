@@ -40,7 +40,7 @@ from . import config
 
 RESERVED = {"click", "double_click", "right_click", "move", "drag", "scroll", "point", "type", "key", "hotkey",
             "wait", "look", "say", "ask", "done", "remember", "open", "later", "schedule", "progress", "heard",
-            "launch", "navigate", "clear"}
+            "launch", "navigate", "clear", "mcp", "window", "camera"}
 MAX_RESULT = 2000
 
 _registering: list = []          # actions declared while a plugin module is being imported
