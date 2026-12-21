@@ -21,13 +21,13 @@ and typing while the model is still writing its answer. Move your mouse and it b
 press <kbd>Esc</kbd> <kbd>Esc</kbd> and it stops. It runs on open-weight models through
 OpenRouter's free tier, or on Claude through a locally installed Claude Code CLI.
 
-<p align="center"><a href="docs/demo-skyscanner.mp4"><img src="docs/demo-skyscanner.gif" width="860" alt="Demo: UltraDive searches Skyscanner for the cheapest direct flight from London to Malaysia"></a></p>
+<p align="center"><a href="docs/demo.mp4"><img src="docs/demo.gif" width="860" alt="UltraDive demo: press Ctrl+Alt+Space in any app, type a request, and UltraDive looks up the height of Mount Kinabalu on Wikipedia"></a></p>
 
-<p align="center"><sub><b>Demo</b> on a real site: <i>"On Skyscanner, find the cheapest direct one-way flight from London
-to Malaysia leaving in the next week."</i> Claude Sonnet via the Claude Code CLI. It picks Malaysia, switches to one way and
-direct, searches, opens the whole-week price view, closes a pop-up, waits for the live results and reports
-Malaysia Airlines LHR→KUL, 24 Dec, £859, noting which days it checked live and which came from cached prices.
-55 s, 32 actions, nothing booked. GIF at 2× speed; <a href="docs/demo-skyscanner.mp4">the MP4</a> is real time.</sub></p>
+<p align="center"><sub><b>Demo</b>, <a href="docs/demo.mp4"><b>the full film with sound</b></a> (2 min). Every screen recording is a real
+run on a real site with Claude Sonnet via the Claude Code CLI, read-only, with sped-up parts marked: a request typed after
+<kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd> (Wikipedia), "Hey Sky" spoken aloud and answered out loud, a note held up to the
+webcam (Open Library), a window built from the answer, a question about the page you're on (GitHub), the 14 faces and a
+Skyscanner search. The GIF is the first 20 seconds.</sub></p>
 
 <p align="center"><a href="docs/captcha.mp4"><img src="docs/captcha.gif" width="420" alt="UltraDive passing a CAPTCHA-style test page: checkbox, tile selection, distorted text and a slider puzzle"></a></p>
 
