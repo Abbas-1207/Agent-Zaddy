@@ -17,10 +17,10 @@ import tempfile
 import time
 from pathlib import Path
 
-from openskydive.actions import Executor
-from openskydive.agent import Agent, Settings
-from openskydive.capture import ScreenStream
-from openskydive.overlay import Overlay
+from ultradive.actions import Executor
+from ultradive.agent import Agent, Settings
+from ultradive.capture import ScreenStream
+from ultradive.overlay import Overlay
 
 OUT = Path(tempfile.mkdtemp()) / "sent.txt"
 
@@ -97,7 +97,7 @@ def main():
     print("1) type into app, guarded Send")
     turns = [
         [{"a": "click", "x": TEXT_AREA[0] * 1000 / 1023, "y": TEXT_AREA[1] * 1000 / 699, "target": "text area"},
-         {"a": "type", "text": "hello from openskydive\nsecond line, ASCII!? (ok)"}, {"a": "key", "keys": "ctrl+a"}, {"a": "key", "keys": "ctrl+e"},
+         {"a": "type", "text": "hello from ultradive\nsecond line, ASCII!? (ok)"}, {"a": "key", "keys": "ctrl+a"}, {"a": "key", "keys": "ctrl+e"},
          {"a": "say", "text": "typed the note"},
          {"a": "look"}],
         [{"a": "click", "x": SEND[0] * 1000 / 1023, "y": SEND[1] * 1000 / 699, "target": "Send button", "confirm": "send the note"},
@@ -191,7 +191,7 @@ xtest.fake_input(d, X.ButtonPress, 1); d.sync(); time.sleep(0.05); xtest.fake_in
 
     STREAM.stop(); OVERLAY.close(); app.terminate()
     print(json.dumps(results, indent=2))
-    ok = (results["sent_text"] == "hello from openskydive\nsecond line, ASCII!? (ok)" and results["acted_before_stream_end"]
+    ok = (results["sent_text"] == "hello from ultradive\nsecond line, ASCII!? (ok)" and results["acted_before_stream_end"]
           and results["guard_paused"] and results["override_paused"] and results["esc_esc_stopped"]
           and results["blocked_rm_rf"] and results["done"] and results["no_blind_typing"]
           and results["stop_latency_s"] < 0.5 and results["answered_on_pill"])

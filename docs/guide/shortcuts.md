@@ -1,6 +1,6 @@
 # Keyboard shortcuts
 
-These work from any app while OpenSkydive is running (the app is open, or `openskydive -i` in a terminal).
+These work from any app while UltraDive is running (the app is open, or `ultradive -i` in a terminal).
 
 | Action | Default | What it does |
 |---|---|---|
@@ -14,7 +14,7 @@ These work from any app while OpenSkydive is running (the app is open, or `opens
 
 Settings → **Keyboard shortcuts**. Click a shortcut, then press the new keys. **Esc** cancels and **Backspace**
 turns that shortcut off. **Reset** puts all of them back to the defaults. Changes are saved in
-`~/.openskydive/config.json` and work straight away, also in a session that's already running.
+`~/.ultradive/config.json` and work straight away, also in a session that's already running.
 
 A shortcut needs Ctrl, Alt or Super (Cmd on a Mac), so it never fires while you're typing; F1–F20 may also be used on
 their own. If two actions get the same keys, the second one is turned off and its row says why.
@@ -24,11 +24,11 @@ The agent's own typing never triggers a shortcut.
 ## Platforms
 
 - **Windows:** works as is.
-- **macOS:** needs the Accessibility permission, the same one OpenSkydive uses to control the Mac. Super is Cmd and
+- **macOS:** needs the Accessibility permission, the same one UltraDive uses to control the Mac. Super is Cmd and
   Alt is Option.
 - **Linux (X11):** works as is.
 - **Linux (Wayland):** global shortcuts only fire while an X11 app has focus. You can also add a shortcut in your
-  desktop's own keyboard settings that runs a command such as `openskydive "check my email"`.
+  desktop's own keyboard settings that runs a command such as `ultradive "check my email"`.
 - **Background mode:** shortcuts are off for now, because the session's input belongs to the private screen.
 
 From the command line, `--no-hotkeys` turns them off for that session.

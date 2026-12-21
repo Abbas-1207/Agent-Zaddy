@@ -1,9 +1,9 @@
 # Windows (Beta)
 
 Some answers are better seen than said: a table of prices, a chart, a summary you want to keep on screen. With
-**Windows** on (Settings → Beta, or `--windows`), OpenSkydive can open a window of its own and fill it using Python.
+**Windows** on (Settings → Beta, or `--windows`), UltraDive can open a window of its own and fill it using Python.
 
-![A window made by OpenSkydive: a table of the four largest planets](../app-window.png)
+![A window made by UltraDive: a table of the four largest planets](../app-window.png)
 
 The windows have the app's frame, icon, background and fonts, and follow your Light or Dark theme. What goes inside is
 up to the agent. It writes an action like this:
@@ -30,7 +30,7 @@ The code gets a `win` object:
 
 `Qt`, `QtWidgets`, `QtGui` and `QtCore` are already imported, so the agent can build anything Qt can.
 
-Each window runs in its own process, so a mistake can't take OpenSkydive down. If the code fails, the error goes back
+Each window runs in its own process, so a mistake can't take UltraDive down. If the code fails, the error goes back
 to the agent so it can fix it. Opening a window with the same `id` replaces the old one. Windows stay open after the
 task until you close them.
 

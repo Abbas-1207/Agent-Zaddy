@@ -1,6 +1,6 @@
 """Settings apply the moment you change them, also in a session that's already running.
 
-The agent process watches ~/.openskydive/config.json. When it changes, `LiveSettings.apply` updates the running
+The agent process watches ~/.ultradive/config.json. When it changes, `LiveSettings.apply` updates the running
 pieces (the mouse, the voice, the safety checks, the prompt, …). The pill watches the same file for its own
 settings (overlay_qt.py). A few settings can't change inside a running process (`RESTART`): the app starts a new
 session for those as soon as it's idle, and the terminal says they apply next time.
@@ -84,7 +84,7 @@ class LiveSettings:
                 try:
                     self.apply(keys, new)
                 except Exception as e:        # a bad value must never take the session down
-                    self.log(f"openskydive · couldn't apply settings: {e}")
+                    self.log(f"ultradive · couldn't apply settings: {e}")
 
     # -----------------------------------------------------------------------------------------
     def apply(self, keys: set[str], cfg: dict):
@@ -166,14 +166,14 @@ class LiveSettings:
                 if ok:
                     agent.camera = camera.Camera(cfg.get("camera_device") or "")
                 else:
-                    self.log(f"openskydive · camera: {why}")
+                    self.log(f"ultradive · camera: {why}")
             st.camera = agent.camera is not None
             prompt = True
         if "plugins" in keys and c.plugins_on:
             from . import plugins as _plugins
             reg = _plugins.Registry([pl for pl in _plugins.load() if not pl.error])
             agent.plugins = reg or None
-            self.log("openskydive · plugins: " + (", ".join(sorted(reg.actions)) or "none"))
+            self.log("ultradive · plugins: " + (", ".join(sorted(reg.actions)) or "none"))
             prompt = True
         if "mcp_servers" in keys and c.mcp_on:
             threading.Thread(target=self._swap_mcp, args=(cfg.get("mcp_servers") or {},), daemon=True).start()
@@ -182,7 +182,7 @@ class LiveSettings:
             agent.rebuild_prompt()
         later = needs_restart(keys)
         if later and not c.managed:          # the app restarts the session itself
-            self.log("openskydive · applies when you next start openskydive: " + ", ".join(sorted(later)))
+            self.log("ultradive · applies when you next start ultradive: " + ", ".join(sorted(later)))
 
     def _swap_mcp(self, servers: dict):
         """MCP servers take a moment to start: connect the new set first, then swap and close the old one."""
@@ -194,8 +194,8 @@ class LiveSettings:
         old, agent.mcp = agent.mcp, (hub or None)
         agent.rebuild_prompt()
         if hub:
-            self.log("openskydive · MCP: " + ", ".join(f"{n} ({len(s.tools)} tools)" for n, s in hub.servers.items()))
+            self.log("ultradive · MCP: " + ", ".join(f"{n} ({len(s.tools)} tools)" for n, s in hub.servers.items()))
         else:
-            self.log("openskydive · MCP: none")
+            self.log("ultradive · MCP: none")
         if old:
             old.close()

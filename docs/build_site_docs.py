@@ -13,7 +13,7 @@ from pathlib import Path
 import markdown
 
 GUIDE = Path(__file__).parent / "guide"
-BASE = "https://reallyfloppypenguin.github.io/OpenSkydive/"
+BASE = "https://reallyfloppypenguin.github.io/UltraDive/"
 ORDER = ["index", "getting-started", "voice", "pill", "settings", "safety", "mcp", "plugins", "windows", "camera",
          "beta", "troubleshooting"]
 
@@ -58,7 +58,7 @@ def describe(md: str) -> str:
             text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", " ".join(p.split()))
             text = re.sub(r"[*`_]", "", text)
             return (text[:157] + "…") if len(text) > 158 else text
-    return "The OpenSkydive guide."
+    return "The UltraDive guide."
 
 
 def build(out_root: Path):
@@ -77,7 +77,7 @@ def build(out_root: Path):
             f'<a href="{n}.html"{" aria-current=\"page\"" if n == name else ""}>'
             f'{html.escape("Overview" if n == "index" else titles[n])}</a>' for n in names)
         url = BASE + "docs/" + ("" if name == "index" else f"{name}.html")
-        title = "OpenSkydive guide" if name == "index" else f"{titles[name]} · OpenSkydive guide"
+        title = "UltraDive guide" if name == "index" else f"{titles[name]} · UltraDive guide"
         page = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -95,14 +95,14 @@ def build(out_root: Path):
 <body>
 <div class="wrap">
 <nav aria-label="Guide">
-<a class="home" href="../">OpenSkydive</a>
+<a class="home" href="../">UltraDive</a>
 {nav}
 </nav>
 <main>
 {body}
-<footer>OpenSkydive is free and open source (MIT).
-<a href="https://github.com/ReallyFloppyPenguin/OpenSkydive/edit/main/docs/guide/{name}.md">Edit this page</a> ·
-<a href="https://github.com/ReallyFloppyPenguin/OpenSkydive">GitHub</a></footer>
+<footer>UltraDive is free and open source (MIT).
+<a href="https://github.com/ReallyFloppyPenguin/UltraDive/edit/main/docs/guide/{name}.md">Edit this page</a> ·
+<a href="https://github.com/ReallyFloppyPenguin/UltraDive">GitHub</a></footer>
 </main>
 </div>
 </body>

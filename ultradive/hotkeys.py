@@ -1,4 +1,4 @@
-"""Global keyboard shortcuts: control OpenSkydive from any app.
+"""Global keyboard shortcuts: control UltraDive from any app.
 
 Shortcuts are stored in settings as readable text ("Ctrl+Alt+Space"); an empty string turns one off.
 Parsing and checking need nothing but the standard library, so they can be tested anywhere; the
@@ -130,7 +130,7 @@ class Hotkeys:
     """Listens for the shortcuts system-wide and calls a handler for each.
 
     Keys the agent itself types (`is_injecting()` true) never trigger a shortcut. Works on Windows,
-    macOS (with the Accessibility permission OpenSkydive already needs) and X11; on Wayland only while
+    macOS (with the Accessibility permission UltraDive already needs) and X11; on Wayland only while
     an X11 app has focus, as with any app that can't use the compositor's own shortcut settings."""
 
     def __init__(self, handlers: dict, is_injecting=lambda: False, log=print):
@@ -161,11 +161,11 @@ class Hotkeys:
                     self._listener = None
                     problems.append(f"shortcuts are unavailable here: {e}")
         for p in problems:
-            self.log(f"openskydive · shortcut {p}")
+            self.log(f"ultradive · shortcut {p}")
         return problems
 
     def _fire(self, action: str):
-        if os.environ.get("OPENSKYDIVE_DEBUG_KEYS"):
+        if os.environ.get("ULTRADIVE_DEBUG_KEYS"):
             self.log(f"shortcut: {action}")
         if self.is_injecting():
             return
@@ -181,7 +181,7 @@ class Hotkeys:
         try:
             fn()
         except Exception as e:
-            self.log(f"openskydive · shortcut {action} failed: {e}")
+            self.log(f"ultradive · shortcut {action} failed: {e}")
 
     def _stop(self):
         if self._listener is not None:

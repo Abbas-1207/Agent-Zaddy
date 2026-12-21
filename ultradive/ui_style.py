@@ -1,4 +1,4 @@
-"""Shared look for OpenSkydive's Qt surfaces (the pill and the app): monochrome, Inter.
+"""Shared look for UltraDive's Qt surfaces (the pill and the app): monochrome, Inter.
 
 Inter (SIL Open Font License, see assets/fonts/Inter-LICENSE.txt) ships with the package
 so the UI looks the same on Linux, Windows and macOS.

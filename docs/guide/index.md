@@ -1,6 +1,6 @@
-# OpenSkydive guide
+# UltraDive guide
 
-OpenSkydive is a free, open-source AI agent that uses your computer for you. Type or say what you want, and it
+UltraDive is a free, open-source AI agent that uses your computer for you. Type or say what you want, and it
 watches the screen and moves the mouse and keyboard to do it. A small floating pill tells you what it's doing.
 
 | Page | What's in it |
@@ -18,4 +18,4 @@ watches the screen and moves the mouse and keyboard to do it. A small floating p
 | [Background, memory and schedules](beta.md) | The other Beta features |
 | [Troubleshooting](troubleshooting.md) | When something doesn't work |
 
-Something missing or wrong? [Open an issue](https://github.com/ReallyFloppyPenguin/OpenSkydive/issues/new/choose).
+Something missing or wrong? [Open an issue](https://github.com/ReallyFloppyPenguin/UltraDive/issues/new/choose).

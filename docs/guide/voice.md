@@ -2,7 +2,7 @@
 
 ## Talking to it
 
-Click **Talk** in the app, turn on *Listen when the app opens* (Settings → Voice), or run `openskydive --voice -i`.
+Click **Talk** in the app, turn on *Listen when the app opens* (Settings → Voice), or run `ultradive --voice -i`.
 Speech is turned into text on your computer with [Whisper](https://github.com/SYSTRAN/faster-whisper). The audio is
 never saved or sent anywhere.
 
@@ -12,7 +12,7 @@ recognition).
 
 ## "Hey Sky"
 
-Turn on **Wake word** (Settings → Voice, or `--wake`) and OpenSkydive only responds to speech that starts with
+Turn on **Wake word** (Settings → Voice, or `--wake`) and UltraDive only responds to speech that starts with
 "Hey Sky":
 
 - "Hey Sky, open my email" → it opens your email.
@@ -42,7 +42,7 @@ Choose one in Settings → Voice → **Voice** (or `--tts-voice`). All of them r
 | The system voice | `say` on macOS, SAPI on Windows, spd-say or espeak on Linux | your system's |
 
 A Piper voice is about 60 MB and Kokoro about 115 MB for all of its voices. Each is downloaded once, the first time
-you use it, into `~/.openskydive/voices`. Until it's ready, OpenSkydive uses the system voice. Kokoro sounds more
+you use it, into `~/.ultradive/voices`. Until it's ready, UltraDive uses the system voice. Kokoro sounds more
 natural; Piper starts faster on older computers.
 
 From the terminal: `--tts-voice piper:en_GB-alan-medium`, `--tts-voice kokoro:bf_emma` or `--tts-voice system`.

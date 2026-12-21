@@ -1,6 +1,6 @@
 # Safety
 
-OpenSkydive works on your real computer, so it's built for you to stay in charge.
+UltraDive works on your real computer, so it's built for you to stay in charge.
 
 - **Move the mouse** and it pauses until you let go.
 - **Esc Esc** or the Stop button halts it in about a quarter of a second.

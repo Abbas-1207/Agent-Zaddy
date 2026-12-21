@@ -1,6 +1,6 @@
-"""User settings shared by the OpenSkydive app, the CLI and the HUD.
+"""User settings shared by the UltraDive app, the CLI and the HUD.
 
-Stored as JSON in ~/.openskydive/config.json (or $OPENSKYDIVE_HOME/config.json). Command-line flags
+Stored as JSON in ~/.ultradive/config.json (or $ULTRADIVE_HOME/config.json). Command-line flags
 always win over saved settings. The OpenRouter key, if you save one, goes in a separate
 file readable only by you (secrets.json, mode 600), never in config.json.
 """
@@ -60,22 +60,25 @@ _migrated = False
 
 
 def home() -> Path:
-    """~/.openskydive. OpenSkydive was called OpenDive: its ~/.opendive is copied over once."""
-    env = os.environ.get("OPENSKYDIVE_HOME") or os.environ.get("OPENDIVE_HOME")
+    """~/.ultradive. UltraDive was called OpenSkydive, and before that OpenDive: the newest of their
+    folders (~/.openskydive, else ~/.opendive) is copied over once."""
+    env = os.environ.get("ULTRADIVE_HOME") or os.environ.get("OPENSKYDIVE_HOME") or os.environ.get("OPENDIVE_HOME")
     if env:
         return Path(env)
-    new = Path.home() / ".openskydive"
+    new = Path.home() / ".ultradive"
     global _migrated
     if not _migrated:
         _migrated = True
-        old = Path.home() / ".opendive"
-        if old.is_dir() and not new.exists():
-            import shutil
-            try:
-                shutil.copytree(old, new, symlinks=True,
-                                ignore=shutil.ignore_patterns("Singleton*", "*.lock", "lock"))
-            except Exception:
-                pass                      # a partial copy is still better than nothing; old stays intact
+        for name in (".openskydive", ".opendive"):
+            old = Path.home() / name
+            if old.is_dir() and not new.exists():
+                import shutil
+                try:
+                    shutil.copytree(old, new, symlinks=True,
+                                    ignore=shutil.ignore_patterns("Singleton*", "*.lock", "lock"))
+                except Exception:
+                    pass                  # a partial copy is still better than nothing; the old one stays intact
+                break
     return new
 
 

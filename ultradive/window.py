@@ -55,13 +55,13 @@ class Windows:
         old = self.procs.pop(wid, None)
         if old and old.poll() is None:
             old.terminate()
-        fd, path = tempfile.mkstemp(prefix=f"openskydive-window-{wid}-", suffix=".py")
+        fd, path = tempfile.mkstemp(prefix=f"ultradive-window-{wid}-", suffix=".py")
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(code or "")
         env = dict(os.environ)
         if self.display:
             env["DISPLAY"] = self.display
-        p = subprocess.Popen([sys.executable, "-m", "openskydive.window", "--title", title or "OpenSkydive",
+        p = subprocess.Popen([sys.executable, "-m", "ultradive.window", "--title", title or "UltraDive",
                               "--code", path], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                              encoding="utf-8", errors="replace", env=env)
         self.procs[wid] = p
@@ -98,7 +98,7 @@ def _run(title: str, code_path: str):
     from PySide6.QtWidgets import QApplication, QLabel, QScrollArea, QVBoxLayout, QWidget
 
     app = QApplication(sys.argv[:1])
-    app.setApplicationName("OpenSkydive")
+    app.setApplicationName("UltraDive")
     from . import app as theapp
     from . import ui_style
     theapp.apply_theme()                                # the app's palette, fonts and stylesheet
@@ -106,7 +106,7 @@ def _run(title: str, code_path: str):
     class Win(QWidget):
         def __init__(self):
             super().__init__()
-            self.setWindowTitle(f"{title} · OpenSkydive")
+            self.setWindowTitle(f"{title} · UltraDive")
             self.setWindowIcon(theapp.app_icon())
             self.setObjectName("page")
             self.resize(720, 520)
@@ -123,7 +123,7 @@ def _run(title: str, code_path: str):
             self.layout_.setContentsMargins(40, 36, 40, 40)
             self.layout_.setSpacing(12)
             self.layout_.addWidget(theapp.label(title, "h1"))
-            self.layout_.addWidget(theapp.label("Made by OpenSkydive", "muted"))
+            self.layout_.addWidget(theapp.label("Made by UltraDive", "muted"))
             self.layout_.addSpacing(8)
             self._stretch = None
 
@@ -222,7 +222,7 @@ def _run(title: str, code_path: str):
 if __name__ == "__main__":
     import argparse
     ap = argparse.ArgumentParser()
-    ap.add_argument("--title", default="OpenSkydive")
+    ap.add_argument("--title", default="UltraDive")
     ap.add_argument("--code", required=True)
     a = ap.parse_args()
     _run(a.title, a.code)

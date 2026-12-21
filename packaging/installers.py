@@ -2,10 +2,10 @@
 
     python packaging/installers.py      # after packaging/build.py
 
-    Linux    OpenSkydive-<v>-linux-x64.AppImage    run it directly (chmod +x)
-             openskydive_<v>_amd64.deb             sudo apt install ./openskydive_<v>_amd64.deb
-    Windows  OpenSkydive-<v>-windows-x64-setup.exe  per-user install, Start menu entry, uninstaller
-    macOS    OpenSkydive-<v>-macos-arm64.dmg        drag OpenSkydive to Applications
+    Linux    UltraDive-<v>-linux-x64.AppImage    run it directly (chmod +x)
+             ultradive_<v>_amd64.deb             sudo apt install ./ultradive_<v>_amd64.deb
+    Windows  UltraDive-<v>-windows-x64-setup.exe  per-user install, Start menu entry, uninstaller
+    macOS    UltraDive-<v>-macos-arm64.dmg        drag UltraDive to Applications
 
 Needs: Linux dpkg-deb and appimagetool (downloaded if missing), Windows Inno Setup (iscc),
 macOS hdiutil. The .zip/.tar.gz archives from build.py stay: the in-app updater uses them.
@@ -24,16 +24,16 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DIST, BUILD = ROOT / "dist", ROOT / "build"
-NAME, APP_ID = "OpenSkydive", "io.github.reallyfloppypenguin.openskydive"
+NAME, APP_ID = "UltraDive", "io.github.reallyfloppypenguin.ultradive"
 SUMMARY = "An AI agent that watches your screen and uses your computer for you"
-HOMEPAGE = "https://github.com/ReallyFloppyPenguin/OpenSkydive"
+HOMEPAGE = "https://github.com/ReallyFloppyPenguin/UltraDive"
 APPIMAGETOOL = ("https://github.com/AppImage/appimagetool/releases/download/continuous/"
                 "appimagetool-x86_64.AppImage")
 
 
 def _version() -> str:
     sys.path.insert(0, str(ROOT))
-    from openskydive import __version__
+    from ultradive import __version__
     return __version__
 
 
@@ -52,36 +52,39 @@ def _copytree(src: Path, dst: Path):
 
 
 def deb(version: str) -> Path:
-    """/opt/openskydive with the build, a launcher in /usr/bin and a menu entry."""
+    """/opt/ultradive with the build, a launcher in /usr/bin and a menu entry."""
     arch = {"x64": "amd64", "arm64": "arm64"}[_arch()]
     root = BUILD / "deb"
     shutil.rmtree(root, ignore_errors=True)
-    _copytree(DIST / NAME, root / "opt" / "openskydive")
+    _copytree(DIST / NAME, root / "opt" / "ultradive")
     (root / "usr" / "bin").mkdir(parents=True)
-    launcher = root / "usr" / "bin" / "openskydive-app"
-    launcher.write_text('#!/bin/sh\nexec /opt/openskydive/OpenSkydive "$@"\n')
-    cli = root / "usr" / "bin" / "openskydive"
-    cli.write_text('#!/bin/sh\nexec /opt/openskydive/OpenSkydive cli "$@"\n')
+    launcher = root / "usr" / "bin" / "ultradive-app"
+    launcher.write_text('#!/bin/sh\nexec /opt/ultradive/UltraDive "$@"\n')
+    cli = root / "usr" / "bin" / "ultradive"
+    cli.write_text('#!/bin/sh\nexec /opt/ultradive/UltraDive cli "$@"\n')
     for f in (launcher, cli):
         f.chmod(0o755)
-    (root / "usr" / "bin" / "opendive").symlink_to("openskydive")       # the old command name
+    for old in ("openskydive", "opendive"):                             # the old command names
+        (root / "usr" / "bin" / old).symlink_to("ultradive")
+    (root / "usr" / "bin" / "openskydive-app").symlink_to("ultradive-app")
     apps = root / "usr" / "share" / "applications"
     apps.mkdir(parents=True)
-    (apps / f"{APP_ID}.desktop").write_text(_desktop_entry("/opt/openskydive/OpenSkydive", "openskydive"))
+    (apps / f"{APP_ID}.desktop").write_text(_desktop_entry("/opt/ultradive/UltraDive", "ultradive"))
     icons = root / "usr" / "share" / "icons" / "hicolor" / "256x256" / "apps"
     icons.mkdir(parents=True)
-    shutil.copy(BUILD / "openskydive.png", icons / "openskydive.png")
+    shutil.copy(BUILD / "ultradive.png", icons / "ultradive.png")
     size_kb = sum(f.stat().st_size for f in root.rglob("*") if f.is_file()) // 1024
     (root / "DEBIAN").mkdir()
     (root / "DEBIAN" / "control").write_text(
-        f"Package: openskydive\nVersion: {version}\nArchitecture: {arch}\nMaintainer: OpenSkydive <noreply@github.com>\n"
+        f"Package: ultradive\nVersion: {version}\nArchitecture: {arch}\nMaintainer: UltraDive <noreply@github.com>\n"
         f"Installed-Size: {size_kb}\nSection: utils\nPriority: optional\nHomepage: {HOMEPAGE}\n"
         "Depends: libc6, libportaudio2, libxcb-cursor0\n"
-        "Conflicts: opendive\nReplaces: opendive\nProvides: opendive\n"       # its name before the rename
+        "Conflicts: openskydive, opendive\nReplaces: openskydive, opendive\n"   # its names before the renames
+        "Provides: openskydive, opendive\n"
         "Recommends: xvfb\n"
         f"Description: {SUMMARY}\n"
         " Tell it what you want in words or by voice; it watches the screen and clicks and types.\n")
-    out = DIST / f"openskydive_{version}_{arch}.deb"
+    out = DIST / f"ultradive_{version}_{arch}.deb"
     subprocess.run(["dpkg-deb", "--build", "--root-owner-group", "-Zxz", str(root), str(out)], check=True)
     return out
 
@@ -89,13 +92,13 @@ def deb(version: str) -> Path:
 def appimage(version: str) -> Path:
     appdir = BUILD / f"{NAME}.AppDir"
     shutil.rmtree(appdir, ignore_errors=True)
-    _copytree(DIST / NAME, appdir / "usr" / "lib" / "openskydive")
+    _copytree(DIST / NAME, appdir / "usr" / "lib" / "ultradive")
     run = appdir / "AppRun"
     run.write_text('#!/bin/sh\nHERE="$(dirname "$(readlink -f "$0")")"\n'
-                   'exec "$HERE/usr/lib/openskydive/OpenSkydive" "$@"\n')
+                   'exec "$HERE/usr/lib/ultradive/UltraDive" "$@"\n')
     run.chmod(0o755)
-    (appdir / f"{APP_ID}.desktop").write_text(_desktop_entry("OpenSkydive", "openskydive"))
-    shutil.copy(BUILD / "openskydive.png", appdir / "openskydive.png")
+    (appdir / f"{APP_ID}.desktop").write_text(_desktop_entry("UltraDive", "ultradive"))
+    shutil.copy(BUILD / "ultradive.png", appdir / "ultradive.png")
     tool = shutil.which("appimagetool")
     if not tool:
         tool = str(BUILD / "appimagetool")
@@ -113,24 +116,28 @@ ISS = r"""
 #define V "{version}"
 [Setup]
 AppId={{{{8E0F7A52-6A0B-4C7D-9D0C-0A3D1E2B6F11}}
-AppName=OpenSkydive
+AppName=UltraDive
 AppVersion={{#V}}
-AppPublisher=OpenSkydive
+AppPublisher=UltraDive
 AppPublisherURL={homepage}
-DefaultDirName={{localappdata}}\Programs\OpenSkydive
+DefaultDirName={{localappdata}}\Programs\UltraDive
 DisableProgramGroupPage=yes
 DisableDirPage=auto
 PrivilegesRequired=lowest
 OutputDir={dist}
-OutputBaseFilename=OpenSkydive-{{#V}}-windows-{arch}-setup
+OutputBaseFilename=UltraDive-{{#V}}-windows-{arch}-setup
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
-UninstallDisplayIcon={{app}}\OpenSkydive.exe
+UninstallDisplayIcon={{app}}\UltraDive.exe
 CloseApplications=yes
 
 [InstallDelete]
-; OpenSkydive was called OpenDive (0.3.0): remove its program and shortcuts when upgrading over it
+; UltraDive was called OpenSkydive (0.4-0.7) and OpenDive (0.3): remove their programs and shortcuts when
+; upgrading over them (the AppId is the same, so it installs into the same folder)
+Type: files; Name: "{{app}}\OpenSkydive.exe"
+Type: files; Name: "{{userprograms}}\OpenSkydive.lnk"
+Type: files; Name: "{{userdesktop}}\OpenSkydive.lnk"
 Type: files; Name: "{{app}}\OpenDive.exe"
 Type: files; Name: "{{userprograms}}\OpenDive.lnk"
 Type: files; Name: "{{userdesktop}}\OpenDive.lnk"
@@ -142,16 +149,16 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 Source: "{src}\*"; DestDir: "{{app}}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Icons]
-Name: "{{userprograms}}\OpenSkydive"; Filename: "{{app}}\OpenSkydive.exe"
-Name: "{{userdesktop}}\OpenSkydive"; Filename: "{{app}}\OpenSkydive.exe"; Tasks: desktopicon
+Name: "{{userprograms}}\UltraDive"; Filename: "{{app}}\UltraDive.exe"
+Name: "{{userdesktop}}\UltraDive"; Filename: "{{app}}\UltraDive.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{{app}}\OpenSkydive.exe"; Description: "Open OpenSkydive"; Flags: nowait postinstall skipifsilent
+Filename: "{{app}}\UltraDive.exe"; Description: "Open UltraDive"; Flags: nowait postinstall skipifsilent
 """
 
 
 def windows_setup(version: str) -> Path:
-    iss = BUILD / "openskydive.iss"
+    iss = BUILD / "ultradive.iss"
     iss.write_text(ISS.format(version=version, homepage=HOMEPAGE, dist=DIST, arch=_arch(), src=DIST / NAME))
     iscc = shutil.which("iscc") or next((str(p) for p in (
         Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Inno Setup 6" / "ISCC.exe",

@@ -1,12 +1,12 @@
-"""OpenSkydive: the desktop app. Run tasks, read past sessions, change settings.
+"""UltraDive: the desktop app. Run tasks, read past sessions, change settings.
 
 Black and white, one font (Inter), three sections:
   Run       type a request, Start / Stop, answer questions, see what it did
   History   past session transcripts, rendered
   Settings  model, speed, voice, the pill, safety, privacy (saved as you change them)
 
-The agent runs as a background `openskydive -i` session that stays warm between tasks.
-Launch:  openskydive-app   (or  python -m openskydive.app)
+The agent runs as a background `ultradive -i` session that stays warm between tasks.
+Launch:  ultradive-app   (or  python -m ultradive.app)
 """
 from __future__ import annotations
 
@@ -570,7 +570,7 @@ class RunPage(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(40, 36, 40, 32)
         lay.setSpacing(14)
-        title = label("What should OpenSkydive do?", "h1")
+        title = label("What should UltraDive do?", "h1")
         lay.addWidget(title)
         self.prompt = QPlainTextEdit()
         self.prompt.setObjectName("prompt")
@@ -614,7 +614,7 @@ class RunPage(QWidget):
         self.preview = QLabel()
         self.preview.setObjectName("preview")
         self.preview.setAccessibleName("Background screen")
-        self.preview.setToolTip("What OpenSkydive sees on its background screen (Beta: Background mode)")
+        self.preview.setToolTip("What UltraDive sees on its background screen (Beta: Background mode)")
         self.preview.setFixedHeight(200)
         self.preview.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         self.preview.setVisible(False)
@@ -634,7 +634,7 @@ class RunPage(QWidget):
         self.log.setObjectName("log")
         self.log.setReadOnly(True)
         self.log.setAccessibleName("Activity")
-        self.log.setPlaceholderText("What OpenSkydive does shows up here.")
+        self.log.setPlaceholderText("What UltraDive does shows up here.")
         lay.addWidget(self.log, 1)
 
     def _refresh_preview(self):
@@ -689,12 +689,12 @@ class RunPage(QWidget):
         env = QProcessEnvironment.systemEnvironment()
         env.insert("PYTHONUNBUFFERED", "1")
         env.insert("PYTHONIOENCODING", "utf-8")
-        env.insert("OPENSKYDIVE_APP", "1")        # the app restarts the session for settings that need it
+        env.insert("ULTRADIVE_APP", "1")        # the app restarts the session for settings that need it
         self.proc.setProcessEnvironment(env)
         self.proc.setProcessChannelMode(QProcess.MergedChannels)
         self.proc.readyReadStandardOutput.connect(self._read)
         self.proc.finished.connect(self._ended)
-        self.proc.start(sys.executable, ["-m", "openskydive.cli", "-i", "--voice" if voice else "--no-voice"])
+        self.proc.start(sys.executable, ["-m", "ultradive.cli", "-i", "--voice" if voice else "--no-voice"])
         self.proc.waitForStarted(5000)
         self._append("Starting a session…" if not voice else "Starting to listen…")
         if voice:
@@ -772,7 +772,7 @@ class RunPage(QWidget):
         data = bytes(self.proc.readAllStandardOutput()).decode("utf-8", "replace")
         for raw in data.replace("\r", "\n").splitlines():
             line = ANSI.sub("", raw).rstrip()
-            if not line.strip() or "Warning" in line or line.startswith("openskydive ·"):
+            if not line.strip() or "Warning" in line or line.startswith("ultradive ·"):
                 continue
             line = line.strip()
             if line.startswith("🎙") and "listening" not in line:
@@ -844,7 +844,7 @@ def transcript_html(md: str) -> str:
     title, model, rows = "", "", []
     for line in md.splitlines():
         if line.startswith("# "):
-            title = line[2:].replace("OpenSkydive session ", "")
+            title = line[2:].replace("UltraDive session ", "")
         elif line.startswith("Model:"):
             model = line.split(":", 1)[1].strip().strip("`")
         else:
@@ -856,10 +856,10 @@ def transcript_html(md: str) -> str:
            "<table cellspacing='0' cellpadding='0' width='100%'>"]
     for t, who, what in rows:
         you = who.startswith("You")
-        who_txt = "You" if you else ("OpenSkydive" if who == "OpenSkydive" else who.capitalize())
+        who_txt = "You" if you else ("UltraDive" if who == "UltraDive" else who.capitalize())
         what = re.sub(r"^done: ", "", what)
-        weight = "600" if you or who == "OpenSkydive" else "400"
-        colour = INK if you or who == "OpenSkydive" else GREY_500
+        weight = "600" if you or who == "UltraDive" else "400"
+        colour = INK if you or who == "UltraDive" else GREY_500
         out.append(f"<tr><td style='color:{GREY_500}; font-variant-numeric: tabular-nums; padding:5px 14px 5px 0; white-space:nowrap' valign='top'>"
                    f"{html.escape(t[:5])}</td>"
                    f"<td style='padding:5px 14px 5px 0; white-space:nowrap; font-weight:{weight}' valign='top'>"
@@ -888,7 +888,7 @@ class HistoryPage(QWidget):
             b.setCursor(Qt.PointingHandCursor)
             head.addWidget(b)
         lay.addLayout(head)
-        lay.addWidget(label("Every session keeps a text transcript: what you asked and what OpenSkydive did. "
+        lay.addWidget(label("Every session keeps a text transcript: what you asked and what UltraDive did. "
                             "Never screenshots or audio.", "muted"))
         split = QSplitter()
         split.setHandleWidth(12)
@@ -1138,7 +1138,7 @@ class SettingsPage(QWidget):
         tb = Toggle(bool(self.cfg.get("talk_back")), "Talk back when I speak")
         tb.toggled.connect(lambda on: self.set(talk_back=on))
         add(setting_row("Talk back when I speak",
-                        "When you speak a request, OpenSkydive answers out loud: its questions, updates and the "
+                        "When you speak a request, UltraDive answers out loud: its questions, updates and the "
                         "final summary. Typed requests stay silent. Uses a natural voice on this computer "
                         "(downloaded once, about 60 MB) or the system voice.", tb))
 
@@ -1157,7 +1157,7 @@ class SettingsPage(QWidget):
             vp.addItem(text, key)
         vp.setCurrentIndex(max(0, vp.findData(self.cfg.get("voice_pause") or "normal")))
         vp.currentIndexChanged.connect(lambda i: self.set(voice_pause=vp.itemData(i)))
-        add(setting_row("Pause before sending", "How long you can pause mid-sentence before OpenSkydive takes what "
+        add(setting_row("Pause before sending", "How long you can pause mid-sentence before UltraDive takes what "
                                                 "you said. Choose Long if it cuts you off.", vp))
         lang = QLineEdit(self.cfg.get("language") or "")
         lang.setPlaceholderText("auto")
@@ -1229,7 +1229,7 @@ class SettingsPage(QWidget):
         cs.setCurrentIndex(cs.findData(cur_s))
         cs.currentIndexChanged.connect(lambda i: self.set(confirm_seconds=float(cs.itemData(i))))
         add(setting_row("Pause before sending or deleting", "Before anything that sends, buys or deletes, "
-                                                           "OpenSkydive waits this long. Press Esc to cancel.", cs))
+                                                           "UltraDive waits this long. Press Esc to cancel.", cs))
         rv = Toggle(self.cfg.get("guard_model") != "", "Second-opinion check")
         rv.toggled.connect(lambda on: self.set(guard_model=None if on else ""))
         add(setting_row("Second-opinion check", "A second model reviews risky actions before they run. "
@@ -1254,7 +1254,7 @@ class SettingsPage(QWidget):
         bgt.setEnabled(bg_ok)
         bgt.toggled.connect(lambda on: self.set(beta={"background": on}))
         add(setting_row("Background mode",
-                        "OpenSkydive works on its own invisible screen with its own browser, so you keep your mouse, "
+                        "UltraDive works on its own invisible screen with its own browser, so you keep your mouse, "
                         "keyboard and screen. Watch it on the Run page. "
                         + ("Stop it with the Stop button: Esc Esc can't reach that screen." if bg_ok
                            else f"Not available here: {bg_why}."), bgt))
@@ -1275,7 +1275,7 @@ class SettingsPage(QWidget):
 
         mem = Toggle(bool(beta.get("memory")), "Memory")
         mem.toggled.connect(lambda on: self.set(beta={"memory": on}))
-        add(setting_row("Memory", "OpenSkydive learns about you as you use it (your name, the apps and sites you "
+        add(setting_row("Memory", "UltraDive learns about you as you use it (your name, the apps and sites you "
                                   "use, how you like things done) and remembers it next time. Stored only on this "
                                   "computer. Never passwords, codes or card numbers.", mem))
         mw2 = QWidget()
@@ -1308,7 +1308,7 @@ class SettingsPage(QWidget):
         rm.clicked.connect(self._remove_schedule)
         sched_row = SettingRow("Check-ins and schedules",
                                "Ask for things later or on repeat (\"every morning at 9, check my calendar\"). "
-                               "They run while OpenSkydive is open. Select one to remove it.", rm)
+                               "They run while UltraDive is open. Select one to remove it.", rm)
         box = add(sched_row)
         box.layout().insertWidget(1, self.sched_list)
         box.layout().insertSpacing(2, 12)
@@ -1323,7 +1323,7 @@ class SettingsPage(QWidget):
         wt = Toggle(bool(beta.get("windows")), "Windows")
         wt.toggled.connect(lambda on: self.set(beta={"windows": on}))
         add(setting_row("Windows",
-                        "OpenSkydive can show results in a window of its own (a table of prices, a chart, a "
+                        "UltraDive can show results in a window of its own (a table of prices, a chart, a "
                         "summary to keep), written in Python. If the code could change files, run programs or "
                         "go online, you get the usual countdown first.", wt))
         from . import camera as _camera
@@ -1332,7 +1332,7 @@ class SettingsPage(QWidget):
         ct.setEnabled(cam_ok)
         ct.toggled.connect(lambda on: self.set(camera=on))
         add(setting_row("Camera",
-                        "OpenSkydive may look through your webcam when it helps (\u201cwhat am I holding up?\u201d, "
+                        "UltraDive may look through your webcam when it helps (\u201cwhat am I holding up?\u201d, "
                         "\u201cread this card\u201d). It takes one picture at a time, only when needed, and says "
                         "so on the pill. Pictures are never saved." + ("" if cam_ok else f" {cam_why}."), ct))
         cdev = QLineEdit(str(self.cfg.get("camera_device") or ""))
@@ -1355,7 +1355,7 @@ class SettingsPage(QWidget):
             b.clicked.connect(fn)
             pl.addWidget(b)
         add(setting_row("Add actions with plugins",
-                        "A plugin is a small Python file in the plugins folder that gives OpenSkydive a new action "
+                        "A plugin is a small Python file in the plugins folder that gives UltraDive a new action "
                         "(look something up, call an API, control an app). Plugins run with your permissions: "
                         "only turn on ones you trust. Changes apply straight away.", pw))
         self.plugin_box = QWidget()
@@ -1381,7 +1381,7 @@ class SettingsPage(QWidget):
         ul.addWidget(self.update_btn)
         how = ("Downloaded app: installs the new version and restarts." if update.frozen() else
                "Running from source: pulls the latest code with git.")
-        self.update_title = SettingRow(f"OpenSkydive {__version__}", how, uw)
+        self.update_title = SettingRow(f"UltraDive {__version__}", how, uw)
         add(self.update_title)
         self.update_info = None
         au = Toggle(bool((self.cfg.get("updates") or {}).get("auto_check", True)), "Check automatically")
@@ -1398,13 +1398,13 @@ class SettingsPage(QWidget):
     def _background_sign_in(self):
         from . import background
         if background.browser_in_use():
-            QMessageBox.information(self, "OpenSkydive", "The background browser is open in a background task. "
+            QMessageBox.information(self, "UltraDive", "The background browser is open in a background task. "
                                                       "Stop that task first, then try again.")
             return
         try:
             background.sign_in_browser()
         except Exception as e:
-            QMessageBox.warning(self, "OpenSkydive", f"Couldn't open the browser: {e}")
+            QMessageBox.warning(self, "UltraDive", f"Couldn't open the browser: {e}")
 
     def _memory_hint(self):
         from . import memory
@@ -1416,10 +1416,10 @@ class SettingsPage(QWidget):
     def _edit_memory(self):
         from . import memory
         d = QDialog(self)
-        d.setWindowTitle("What OpenSkydive knows about you")
+        d.setWindowTitle("What UltraDive knows about you")
         d.resize(560, 420)
         v = QVBoxLayout(d)
-        v.addWidget(label("One fact per line. Delete a line to make OpenSkydive forget it.", "muted"))
+        v.addWidget(label("One fact per line. Delete a line to make UltraDive forget it.", "muted"))
         ed = QPlainTextEdit("\n".join(memory.load()))
         ed.setObjectName("prompt")
         v.addWidget(ed, 1)
@@ -1442,7 +1442,7 @@ class SettingsPage(QWidget):
 
     def _forget_memory(self):
         from . import memory
-        if QMessageBox.question(self, "OpenSkydive", "Forget everything OpenSkydive has learned about you?") \
+        if QMessageBox.question(self, "UltraDive", "Forget everything UltraDive has learned about you?") \
                 == QMessageBox.Yes:
             memory.clear()
             self._memory_hint()
@@ -1467,7 +1467,7 @@ class SettingsPage(QWidget):
         if not (it and it.data(Qt.UserRole)):
             self._flash("Select one to remove")
             return
-        if QMessageBox.question(self, "OpenSkydive", f"Remove this schedule?\n\n{it.text()}") != QMessageBox.Yes:
+        if QMessageBox.question(self, "UltraDive", f"Remove this schedule?\n\n{it.text()}") != QMessageBox.Yes:
             return
         if it and it.data(Qt.UserRole):
             schedule.remove(it.data(Qt.UserRole))
@@ -1577,9 +1577,9 @@ class SettingsPage(QWidget):
             try:
                 msg = update.update_source()
             except Exception as e:
-                QMessageBox.warning(self, "OpenSkydive", f"Couldn't update: {e}")
+                QMessageBox.warning(self, "UltraDive", f"Couldn't update: {e}")
                 return
-            QMessageBox.information(self, "OpenSkydive", f"Updated ({msg}). Restart OpenSkydive to use it.")
+            QMessageBox.information(self, "UltraDive", f"Updated ({msg}). Restart UltraDive to use it.")
             return
         if update.managed_install():            # AppImage / .deb: get the new installer from the release page
             from PySide6.QtGui import QDesktopServices
@@ -1611,7 +1611,7 @@ class SettingsPage(QWidget):
         if info is None and err.startswith("update failed"):
             self.update_btn.setEnabled(True)
             self.update_btn.setText("Try again")
-            QMessageBox.warning(self, "OpenSkydive", err)
+            QMessageBox.warning(self, "UltraDive", err)
             return
         self._on_update(info, err)
 
@@ -1829,7 +1829,7 @@ class SettingsPage(QWidget):
         rb = QPushButton("Reset")
         rb.setObjectName("secondary")
         rb.clicked.connect(reset)
-        note = ("They work in any app while OpenSkydive is running. Click one, then press the new keys; "
+        note = ("They work in any app while UltraDive is running. Click one, then press the new keys; "
                 "Backspace turns it off.")
         if sys.platform == "darwin":
             note += " macOS needs the Accessibility permission (the same one it uses to control the Mac)."
@@ -1848,14 +1848,14 @@ class SettingsPage(QWidget):
         add(self.mcp_row)
         self._mcp_hint()
         from . import update
-        cmd = (f'claude mcp add openskydive -- "{sys.executable}" cli mcp' if update.frozen()
-               else "claude mcp add openskydive -- openskydive mcp")
+        cmd = (f'claude mcp add ultradive -- "{sys.executable}" cli mcp' if update.frozen()
+               else "claude mcp add ultradive -- ultradive mcp")
         cp = QPushButton("Copy command")
         cp.setObjectName("secondary")
         cp.setCursor(Qt.PointingHandCursor)
         cp.clicked.connect(lambda: (QApplication.clipboard().setText(cmd), self._flash("Copied")))
-        add(setting_row("Use OpenSkydive from other agents",
-                        f"Claude Code, Cursor or Claude Desktop can ask OpenSkydive to do things on your screen. "
+        add(setting_row("Use UltraDive from other agents",
+                        f"Claude Code, Cursor or Claude Desktop can ask UltraDive to do things on your screen. "
                         f"For Claude Code run: {cmd}", cp))
 
     def _mcp_hint(self):
@@ -1863,7 +1863,7 @@ class SettingsPage(QWidget):
         on = [n for n, v in servers.items() if isinstance(v, dict) and not v.get("disabled")]
         self.mcp_row.set_hint(
             ("Connected at the start of each task: " + ", ".join(on) + ". ") if on else
-            "Give OpenSkydive tools from MCP servers (GitHub, a database, your notes…). Paste the same "
+            "Give UltraDive tools from MCP servers (GitHub, a database, your notes…). Paste the same "
             "\"mcpServers\" JSON that Claude Desktop or Cursor use. A server is a program on this computer: only "
             "add ones you trust.")
 
@@ -1914,11 +1914,11 @@ class SettingsPage(QWidget):
 
 
 # ------------------------------------------------------------------------------------- window
-SAMPLE_TASK = "Star the openskydive repo on github (github.com/ReallyFloppyPenguin/OpenSkydive)"
+SAMPLE_TASK = "Star the ultradive repo on github (github.com/ReallyFloppyPenguin/UltraDive)"
 
 
 class WelcomePage(QWidget):
-    """First-run onboarding: what OpenSkydive does, how you stay in control, a model, a first task."""
+    """First-run onboarding: what UltraDive does, how you stay in control, a model, a first task."""
 
     STEPS = 3
 
@@ -1937,7 +1937,7 @@ class WelcomePage(QWidget):
         lay.addWidget(self.stack, 1)
 
         # 1 · what it is ---------------------------------------------------------
-        a = self._step("Welcome to OpenSkydive",
+        a = self._step("Welcome to UltraDive",
                        "Tell it what you want done, by typing or talking. It watches your screen and uses "
                        "the mouse and keyboard to do it, a few actions at a time.")
         self._points(a, [
@@ -1947,7 +1947,7 @@ class WelcomePage(QWidget):
         ])
         # 2 · staying in control -----------------------------------------------------
         b = self._step("You're always in control",
-                       "OpenSkydive shares your mouse and keyboard, so it gives way to you.")
+                       "UltraDive shares your mouse and keyboard, so it gives way to you.")
         self._points(b, [
             ("Move the mouse to pause", "It waits while you use the computer and carries on when you stop."),
             ("Esc Esc stops it", "Press Esc twice, anywhere, or click Stop on the pill."),
@@ -1970,7 +1970,7 @@ class WelcomePage(QWidget):
         task.setStyleSheet("font-size: 12pt; font-weight: 600;")
         task.setWordWrap(True)
         cl.addWidget(task)
-        cl.addWidget(label("It opens GitHub in your browser and stars OpenSkydive. If you're not signed in, "
+        cl.addWidget(label("It opens GitHub in your browser and stars UltraDive. If you're not signed in, "
                            "it asks you to sign in yourself: it never types passwords.", "hint"))
         cl.itemAt(2).widget().setWordWrap(True)
         c.addWidget(card)
@@ -2080,7 +2080,7 @@ class WelcomePage(QWidget):
 class Main(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("OpenSkydive")
+        self.setWindowTitle("UltraDive")
         self.setWindowIcon(app_icon())
         self.resize(980, 660)
         self.setMinimumSize(760, 520)
@@ -2101,7 +2101,7 @@ class Main(QMainWindow):
         icon.setPixmap(app_icon().pixmap(22, 22))
         mark.addWidget(icon)
         mark.addSpacing(6)
-        mark.addWidget(label("OpenSkydive", "wordmark"), 1)
+        mark.addWidget(label("UltraDive", "wordmark"), 1)
         sl.addLayout(mark)
         sl.addSpacing(22)
 
@@ -2130,7 +2130,7 @@ class Main(QMainWindow):
         self.update_badge.setVisible(False)
         self.update_badge.clicked.connect(lambda: self.go(2))
         sl.addWidget(self.update_badge)
-        sl.addWidget(label("Esc Esc stops OpenSkydive anywhere.", "hint"))
+        sl.addWidget(label("Esc Esc stops UltraDive anywhere.", "hint"))
         self.welcome = WelcomePage(self)
         self.welcome.ready = True
         self.pages.addWidget(self.welcome)
@@ -2203,8 +2203,8 @@ def main():
     from . import update
     update.cleanup()                            # a finished update's leftovers
     app = QApplication(sys.argv[:1])
-    app.setApplicationName("OpenSkydive")
-    app.setDesktopFileName("openskydive")         # matches openskydive.desktop (panel pinning, icons)
+    app.setApplicationName("UltraDive")
+    app.setDesktopFileName("ultradive")         # matches ultradive.desktop (panel pinning, icons)
     app.setWindowIcon(app_icon())
     app.setStyle("Fusion")
     apply_theme()                               # the app's own light or dark palette, never a half-applied desktop one

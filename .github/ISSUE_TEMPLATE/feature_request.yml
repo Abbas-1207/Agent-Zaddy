@@ -1,5 +1,5 @@
 name: Feature request
-description: An idea for something OpenSkydive should do.
+description: An idea for something UltraDive should do.
 labels: ["enhancement"]
 body:
   - type: textarea

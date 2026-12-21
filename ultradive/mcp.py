@@ -1,13 +1,13 @@
 """MCP (Model Context Protocol), both ways, over stdio.
 
-As a client: OpenSkydive starts the MCP servers you list in Settings → MCP servers (the same
+As a client: UltraDive starts the MCP servers you list in Settings → MCP servers (the same
 {"mcpServers": {...}} JSON that Claude Desktop and Cursor use) and the agent can call their tools
 with {"a":"mcp","server":"github","tool":"search_issues","args":{...}}. Results go back to the model.
 
-As a server: `openskydive mcp` lets other agents (Claude Code, Cursor, Claude Desktop…) drive
-your computer through OpenSkydive:
+As a server: `ultradive mcp` lets other agents (Claude Code, Cursor, Claude Desktop…) drive
+your computer through UltraDive:
 
-    claude mcp add openskydive -- openskydive mcp
+    claude mcp add ultradive -- ultradive mcp
 
 Tools: run_task(task) does a task on screen and returns the summary; screenshot() returns the screen.
 """
@@ -23,7 +23,7 @@ import threading
 import time
 
 PROTOCOL = "2025-06-18"
-CLIENT_INFO = {"name": "openskydive", "version": "0"}
+CLIENT_INFO = {"name": "ultradive", "version": "0"}
 MAX_TOOLS = 60
 MAX_RESULT = 4000
 
@@ -148,7 +148,7 @@ class Hub:
                                                  spec.get("cwd"))
             except Exception as e:
                 self.errors[name] = str(e)
-                log(f"openskydive · MCP server {name} didn't start: {e}")
+                log(f"ultradive · MCP server {name} didn't start: {e}")
 
     def __bool__(self):
         return bool(self.servers)
@@ -182,7 +182,7 @@ class Hub:
 # ---------------------------------------------------------------------- server
 SERVER_TOOLS = [
     {"name": "run_task",
-     "description": "Do a task on this computer's screen with OpenSkydive (it sees the screen and uses the mouse "
+     "description": "Do a task on this computer's screen with UltraDive (it sees the screen and uses the mouse "
                     "and keyboard), then return its summary. The user watches it happen and can stop it.",
      "inputSchema": {"type": "object", "properties": {
          "task": {"type": "string", "description": "What to do, in plain words."},
@@ -195,7 +195,7 @@ SERVER_TOOLS = [
 
 
 def _run_task(task: str, timeout: float) -> tuple[str, bool]:
-    r = subprocess.run([sys.executable, "-m", "openskydive.cli", task, "--no-voice", "--no-talk-back"],
+    r = subprocess.run([sys.executable, "-m", "ultradive.cli", task, "--no-voice", "--no-talk-back"],
                        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
                        stdin=subprocess.DEVNULL)
     out = r.stdout
@@ -243,7 +243,7 @@ def serve(stdin=None, stdout=None):
         if method == "initialize":
             reply(i, {"protocolVersion": params.get("protocolVersion") or PROTOCOL,
                       "capabilities": {"tools": {}},
-                      "serverInfo": {"name": "openskydive", "version": __version__},
+                      "serverInfo": {"name": "ultradive", "version": __version__},
                       "instructions": "Use run_task to do things on the user's screen; the user can see and "
                                       "stop it. Use screenshot to look first."})
         elif method == "ping":

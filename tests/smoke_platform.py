@@ -3,7 +3,7 @@
 A child process shows a Tk window with a yellow text field and keeps writing the
 field's on-screen geometry and value to a JSON file. This process (main thread,
 like the real CLI: macOS requires Tk and keyboard input on the main thread) uses
-OpenSkydive's own capture and Executor to check that:
+UltraDive's own capture and Executor to check that:
   1. the screen capture shows the field where the OS says it is,
   2. clicking into it and typing mixed text lands exactly,
   3. the select-all shortcut (cmd on macOS, ctrl elsewhere) + typing replaces it.
@@ -18,9 +18,9 @@ import sys
 import tempfile
 import time
 
-from openskydive import platform as plat
-from openskydive.actions import Executor
-from openskydive.capture import ScreenStream
+from ultradive import platform as plat
+from ultradive.actions import Executor
+from ultradive.capture import ScreenStream
 
 for s in (sys.stdout, sys.stderr):           # Windows consoles default to cp1252
     if hasattr(s, "reconfigure"):
@@ -33,7 +33,7 @@ TEXT = "Hello, World! 123 :/?" if plat.SYSTEM == "linux" else "Hello, Wörld! 12
 APP = r'''
 import json, os, sys, tkinter as tk
 out, mod = sys.argv[1], sys.argv[2]
-r = tk.Tk(); r.title("openskydive smoke"); r.geometry("520x160+120+120"); r.attributes("-topmost", True)
+r = tk.Tk(); r.title("ultradive smoke"); r.geometry("520x160+120+120"); r.attributes("-topmost", True)
 e = tk.Entry(r, font=("Helvetica", 18), bg="#ffff00", fg="black", insertbackground="black")
 e.pack(fill="x", padx=20, pady=50)
 r.bind_class("Entry", f"<{mod}-a>", lambda ev: (ev.widget.select_range(0, "end"), ev.widget.icursor("end"), "break")[-1])

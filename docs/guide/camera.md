@@ -1,6 +1,6 @@
 # Camera (Beta)
 
-With **Camera** on (Settings → Beta, or `--camera`), OpenSkydive can look through your webcam when that helps:
+With **Camera** on (Settings → Beta, or `--camera`), UltraDive can look through your webcam when that helps:
 
 - "What am I holding up?"
 - "Read the code on this card and type it in."
@@ -15,4 +15,4 @@ another. From the terminal: `--camera-device 1`. A video file works too, which i
 `--camera-device card.mp4`.
 
 Camera mode needs OpenCV. It's included in the downloaded app; from source, install it with
-`pip install "openskydive[camera]"`.
+`pip install "ultradive[camera]"`.

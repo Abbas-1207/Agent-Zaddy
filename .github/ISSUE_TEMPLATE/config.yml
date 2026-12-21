@@ -1,8 +1,8 @@
 blank_issues_enabled: true
 contact_links:
   - name: Guide
-    url: https://reallyfloppypenguin.github.io/OpenSkydive/docs/
+    url: https://reallyfloppypenguin.github.io/UltraDive/docs/
     about: How to set it up and use every feature. Many questions are answered here.
   - name: Security problem
-    url: https://github.com/ReallyFloppyPenguin/OpenSkydive/security/advisories/new
+    url: https://github.com/ReallyFloppyPenguin/UltraDive/security/advisories/new
     about: Please report security problems privately, not as a public issue.

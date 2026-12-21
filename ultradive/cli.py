@@ -1,4 +1,4 @@
-"""openskydive: tell your computer what to do, by typing or speaking, and watch it happen."""
+"""ultradive: tell your computer what to do, by typing or speaking, and watch it happen."""
 from __future__ import annotations
 
 import argparse
@@ -31,17 +31,17 @@ def _utf8_streams():
 def main(argv=None):
     _utf8_streams()
     argv = sys.argv[1:] if argv is None else list(argv)
-    if argv[:1] == ["mcp"]:                       # `openskydive mcp`: be an MCP server for other agents
+    if argv[:1] == ["mcp"]:                       # `ultradive mcp`: be an MCP server for other agents
         from .mcp import serve
         serve()
         return 0
-    p = argparse.ArgumentParser(prog="openskydive", description=__doc__)
+    p = argparse.ArgumentParser(prog="ultradive", description=__doc__)
     p.add_argument("task", nargs="*", help="what to do (omit for interactive mode)")
     p.add_argument("--model", default=None,
                    help=f"policy model: an OpenRouter id (default {DEFAULT_MODEL}; {OMNI_MODEL} with --voice); "
                         "claude-code:<model> for the local Claude Code CLI; or provider:model for openai, "
                         "anthropic, gemini, groq, mistral, together, xai, ollama, lmstudio or local "
-                        "(any OpenAI-compatible server; set its URL with OPENSKYDIVE_LOCAL_URL)")
+                        "(any OpenAI-compatible server; set its URL with ULTRADIVE_LOCAL_URL)")
     p.add_argument("--voice", action="store_true", help="listen on the microphone, with live transcription")
     p.add_argument("--no-voice", dest="voice", action="store_false", help="don't listen, even if voice is on in settings")
     p.add_argument("--voice-file", default=None, help="play a 16-bit WAV as if spoken (implies --voice; demos/tests)")
@@ -54,7 +54,7 @@ def main(argv=None):
                    help="seconds of silence that end what you said (default from settings: 1.2)")
     p.add_argument("--language", default=None, help="spoken language code (default: auto-detect)")
     p.add_argument("--asr-model", default=OMNI_MODEL, help="OpenRouter audio model for --transcribe remote")
-    p.add_argument("--transcript", default=None, help="session transcript file (default ~/.openskydive/transcripts/<time>.md)")
+    p.add_argument("--transcript", default=None, help="session transcript file (default ~/.ultradive/transcripts/<time>.md)")
     p.add_argument("--no-transcript", action="store_true", help="don't keep a session transcript")
     p.add_argument("--guard-model", default=GUARD_MODEL, help="second-stage safety reviewer ('' to disable)")
     p.add_argument("--speed", choices=SPEEDS, default="default")
@@ -68,13 +68,13 @@ def main(argv=None):
                    help="beta, Linux: work on a private background screen (Xvfb) so you keep yours")
     p.add_argument("--no-background", dest="background", action="store_false")
     p.add_argument("--memory", dest="memory", action="store_true", default=None,
-                   help="beta: remember facts about you between sessions (~/.openskydive/memory.md)")
+                   help="beta: remember facts about you between sessions (~/.ultradive/memory.md)")
     p.add_argument("--no-memory", dest="memory", action="store_false")
     p.add_argument("--smooth", dest="smooth", action="store_true", default=None,
                    help="move the mouse smoothly, like a person (Settings, Speed)")
     p.add_argument("--no-smooth", dest="smooth", action="store_false")
     from . import __version__
-    p.add_argument("--version", action="version", version=f"openskydive {__version__}")
+    p.add_argument("--version", action="version", version=f"ultradive {__version__}")
     p.add_argument("--windows", dest="windows", action="store_true", default=None,
                    help="let it show results in windows of its own (Settings, Beta)")
     p.add_argument("--no-windows", dest="windows", action="store_false")
@@ -216,7 +216,7 @@ def main(argv=None):
             cam = _camera.Camera(args.camera_device if args.camera_device is not None
                                  else config.load().get("camera_device") or "")
         else:
-            print(f"openskydive · camera: {why}", file=sys.stderr)
+            print(f"ultradive · camera: {why}", file=sys.stderr)
     settings = Settings(mode=args.mode, frames=sp["frames"], jpeg_quality=sp["jpeg"],
                         settle_quiet=sp["quiet"], max_steps=args.max_steps,
                         confirm_seconds=args.confirm_seconds, coords=native_coords(model),
@@ -232,18 +232,18 @@ def main(argv=None):
         reg = _plugins.Registry([pl for pl in loaded if not pl.error])
         for pl in loaded:
             if pl.error:
-                print(f"openskydive · plugin {pl.name} didn't load: {pl.error}", file=sys.stderr)
+                print(f"ultradive · plugin {pl.name} didn't load: {pl.error}", file=sys.stderr)
         for msg in reg.skipped:
-            print(f"openskydive · {msg}", file=sys.stderr)
+            print(f"ultradive · {msg}", file=sys.stderr)
         if reg:
-            print(f"openskydive · plugins: {', '.join(sorted(reg.actions))}", file=sys.stderr)
+            print(f"ultradive · plugins: {', '.join(sorted(reg.actions))}", file=sys.stderr)
     hub = None
     servers = config.load().get("mcp_servers") or {}
     if servers and args.mcp:
         from .mcp import Hub
         hub = Hub(servers, log=lambda m: print(m, file=sys.stderr))
         if hub:
-            print("openskydive · MCP: " + ", ".join(f"{n} ({len(sv.tools)} tools)"
+            print("ultradive · MCP: " + ", ".join(f"{n} ({len(sv.tools)} tools)"
                                                    for n, sv in hub.servers.items()), file=sys.stderr)
     agent = Agent(client, stream, ex, ov, settings, inbox, reviewer=reviewer, asr=asr,
                   audio_native=audio_native and args.voice and transcriber is None, trace_dir=args.trace,
@@ -363,7 +363,7 @@ def main(argv=None):
         agent=agent, ex=ex, ov=ov, mic=mic, voice=voice, transcriber=transcriber, wake=wake, model=model,
         speeds=SPEEDS, make_reviewer=make_reviewer, voice_on=bool(args.voice), plugins_on=bool(args.plugins),
         mcp_on=bool(args.mcp), display=bg.display if bg else None,
-        managed=bool(os.environ.get("OPENSKYDIVE_APP")))).start()
+        managed=bool(os.environ.get("ULTRADIVE_APP")))).start()
 
     # Global keyboard shortcuts (Settings → Keyboard shortcuts); they change live, like other settings.
     hk = None
@@ -428,7 +428,7 @@ def main(argv=None):
             quit_now()                            # /quit or the app closed our input: leave promptly
         threading.Thread(target=read_stdin, daemon=True).start()
         if interactive:
-            print(f"openskydive · {model} · {args.mode}/{args.speed} · type a request (Esc Esc stops, Ctrl+C quits)")
+            print(f"ultradive · {model} · {args.mode}/{args.speed} · type a request (Esc Esc stops, Ctrl+C quits)")
 
     task = " ".join(args.task) or None
     try:

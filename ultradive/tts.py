@@ -1,7 +1,7 @@
 """Talking back: speak the agent's replies when you spoke to it.
 
 Neural voices that run on this computer: Piper (`piper-tts`, ~60 MB per voice) or Kokoro (`kokoro-onnx`,
-~115 MB for all its voices), downloaded once into ~/.openskydive/voices. Until then, or without them,
+~115 MB for all its voices), downloaded once into ~/.ultradive/voices. Until then, or without them,
 it uses the system voice: `say` on macOS, SAPI on Windows, spd-say / espeak-ng on Linux.
 
 While it speaks, `speaking()` is true (the microphone ignores itself) and `on_level` gets the
@@ -91,9 +91,9 @@ class Speaker:
         self._downloading = False
         self.idle = threading.Event()
         self.idle.set()
-        # OPENSKYDIVE_TTS_RECORD=dir: write each line to dir/<unix time>.wav instead of playing it
+        # ULTRADIVE_TTS_RECORD=dir: write each line to dir/<unix time>.wav instead of playing it
         # (for demo videos and tests; the mouth still moves in real time).
-        self.record = os.environ.get("OPENSKYDIVE_TTS_RECORD") or None
+        self.record = os.environ.get("ULTRADIVE_TTS_RECORD") or None
         threading.Thread(target=self._loop, daemon=True, name="tts").start()
 
     def wait(self, timeout: float = 30.0) -> bool:
@@ -142,7 +142,7 @@ class Speaker:
                 elif not self.record:
                     self._say_system(text)
             except Exception as e:                    # never let speech take the agent down
-                print(f"openskydive · couldn't speak: {e}", file=sys.stderr)
+                print(f"ultradive · couldn't speak: {e}", file=sys.stderr)
             finally:
                 if self.on_level:
                     self.on_level(None)               # mouth closed
@@ -163,7 +163,7 @@ class Speaker:
                 try:
                     fn()
                 except Exception as e:
-                    print(f"openskydive · couldn't download the voice ({e}); using the system voice",
+                    print(f"ultradive · couldn't download the voice ({e}); using the system voice",
                           file=sys.stderr)
                     self._failed = True
                 finally:
@@ -181,7 +181,7 @@ class Speaker:
         except ImportError:
             self._failed = True
         except Exception as e:
-            print(f"openskydive · the {self.kind} voice didn't load ({e}); using the system voice", file=sys.stderr)
+            print(f"ultradive · the {self.kind} voice didn't load ({e}); using the system voice", file=sys.stderr)
             self._failed = True
         return self._synth
 
@@ -315,7 +315,7 @@ def _system_cmd(text: str) -> list[str] | None:
     return None
 
 
-if __name__ == "__main__":                       # `python -m openskydive.tts --check`: which voice engines load
+if __name__ == "__main__":                       # `python -m ultradive.tts --check`: which voice engines load
     try:
         try:
             from piper_tts import PiperVoice  # noqa: F401

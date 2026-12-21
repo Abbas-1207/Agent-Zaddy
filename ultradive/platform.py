@@ -50,7 +50,7 @@ def overlay_default() -> bool:
 
 
 def check_environment() -> list[str]:
-    """Human-readable warnings about things that will stop OpenSkydive from working."""
+    """Human-readable warnings about things that will stop UltraDive from working."""
     warn = []
     if SYSTEM == "linux":
         if os.environ.get("XDG_SESSION_TYPE") == "wayland" and not os.environ.get("DISPLAY"):

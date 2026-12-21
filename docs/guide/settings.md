@@ -36,6 +36,6 @@ finishes. **Settings** has what most people change; **Advanced** (Ctrl+4) has th
 | | Second-opinion check | A second model reviews risky actions |
 | Privacy | Keep transcripts | A text record of each session, shown in History |
 | Plugins | | See [Plugins](plugins.md) |
-| MCP | MCP servers, Use OpenSkydive from other agents | See [MCP](mcp.md) |
+| MCP | MCP servers, Use UltraDive from other agents | See [MCP](mcp.md) |
 
-Settings are stored in `~/.openskydive/config.json`.
+Settings are stored in `~/.ultradive/config.json`.

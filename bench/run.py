@@ -172,7 +172,7 @@ class BrowserEnv:
         with socket.socket() as so:
             so.bind(("127.0.0.1", 0)); port = so.getsockname()[1]
         self.port = port
-        self.profile = tempfile.mkdtemp(prefix="openskydive-chrome-")
+        self.profile = tempfile.mkdtemp(prefix="ultradive-chrome-")
         self.chrome = subprocess.Popen(["google-chrome", f"--user-data-dir={self.profile}",
                                         f"--remote-debugging-port={port}", "--no-first-run",
                                         "--no-default-browser-check", "--window-position=0,0",
@@ -235,11 +235,11 @@ _BROWSER: BrowserEnv | None = None
 
 
 def run_one(name, mode, args, client):
-    from openskydive.actions import Executor
-    from openskydive.agent import Agent, Settings
-    from openskydive.capture import ScreenStream
-    from openskydive.model import native_coords
-    from openskydive.overlay import Overlay
+    from ultradive.actions import Executor
+    from ultradive.agent import Agent, Settings
+    from ultradive.capture import ScreenStream
+    from ultradive.model import native_coords
+    from ultradive.overlay import Overlay
 
     global _BROWSER
     real_task = name in REAL_TASKS
@@ -278,7 +278,7 @@ def run_one(name, mode, args, client):
     ag = Agent(client, stream, ex, ov, cfg, queue.Queue(), trace_dir=str(trace) if trace else None,
                log=lambda m: (logs.append(m), print("   ", m)))
     err = None
-    # A real session is open before the request arrives (the app, or `openskydive` interactive):
+    # A real session is open before the request arrives (the app, or `ultradive` interactive):
     # give the backend the same head start. The timer starts at run_task, as before.
     time.sleep(args.lead)
     try:
@@ -339,7 +339,7 @@ def main():
         sys.exit("refusing to benchmark on your real desktop; start Xephyr and pass --display")
     os.environ["DISPLAY"] = args.display
 
-    from openskydive.model import make_client
+    from ultradive.model import make_client
     client = make_client(args.model, reasoning=args.reasoning, fallbacks=args.fallbacks.split(","))
     Path(args.out).mkdir(parents=True, exist_ok=True)
     rows = []

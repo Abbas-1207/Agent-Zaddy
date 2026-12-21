@@ -1,17 +1,17 @@
 cff-version: 1.2.0
-message: "If you use OpenSkydive in your work, please cite it like this."
-title: "OpenSkydive: an open-source, real-time computer-use agent"
+message: "If you use UltraDive in your work, please cite it like this."
+title: "UltraDive: an open-source, real-time computer-use agent"
 abstract: >-
-  OpenSkydive is an open-source alternative to OpenAI Skydive. It is a voice and text computer-use AI agent that
+  UltraDive is an open-source alternative to OpenAI Skydive. It is a voice and text computer-use AI agent that
   watches the screen continuously and clicks and types while the model is still writing its answer.
   It runs on Windows, macOS and Linux with Claude, OpenRouter, Ollama, LM Studio or any OpenAI-compatible model.
 type: software
 authors:
-  - name: "OpenSkydive contributors"
-repository-code: "https://github.com/ReallyFloppyPenguin/OpenSkydive"
-url: "https://reallyfloppypenguin.github.io/OpenSkydive/"
+  - name: "UltraDive contributors"
+repository-code: "https://github.com/ReallyFloppyPenguin/UltraDive"
+url: "https://reallyfloppypenguin.github.io/UltraDive/"
 license: MIT
-version: 0.7.2
+version: 0.8.0
 date-released: 2026-12-19
 keywords:
   - computer-use agent

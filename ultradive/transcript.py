@@ -1,12 +1,12 @@
 """Session transcript.
 
 Skydive saves no screen images, video or microphone audio, but keeps a transcript of
-what was prompted or said. OpenSkydive writes the same kind of record locally, one
+what was prompted or said. UltraDive writes the same kind of record locally, one
 Markdown file per session:
   * what you typed or said (voice is transcribed),
   * what the agent told you and what it did (action and target labels, no pixels),
   * safety events (confirmations, cancellations, blocks), pauses and stops.
-Default location: ~/.openskydive/transcripts/<date>-<time>.md (--transcript PATH, or
+Default location: ~/.ultradive/transcripts/<date>-<time>.md (--transcript PATH, or
 --no-transcript to turn it off). Nothing is uploaded anywhere.
 """
 from __future__ import annotations
@@ -33,7 +33,7 @@ class Transcript:
         self.path = Path(path) if path else default_dir() / f"{now:%Y%m%d-%H%M%S}.md"
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with open(self.path, "a", encoding="utf-8") as f:
-            f.write(f"# OpenSkydive session {now:%Y-%m-%d %H:%M:%S}\n\n")
+            f.write(f"# UltraDive session {now:%Y-%m-%d %H:%M:%S}\n\n")
             if model:
                 f.write(f"Model: `{model}`\n\n")
 
@@ -49,7 +49,7 @@ class Transcript:
         self._write(f"You ({source})", text)
 
     def agent(self, text: str):
-        self._write("OpenSkydive", text)
+        self._write("UltraDive", text)
 
     def action(self, text: str):
         self._write("action", text)

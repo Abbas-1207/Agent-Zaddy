@@ -21,15 +21,15 @@ body:
       label: How can we make it happen?
       description: Steps, starting from opening the app.
       placeholder: |
-        1. Open OpenSkydive
+        1. Open UltraDive
         2. …
     validations:
       required: false
   - type: input
     id: version
     attributes:
-      label: OpenSkydive version
-      description: Settings → Updates shows it, or run `openskydive --version`.
+      label: UltraDive version
+      description: Settings → Updates shows it, or run `ultradive --version`.
       placeholder: "0.6.0"
     validations:
       required: true

@@ -1,6 +1,6 @@
 name: pages
 
-# The website (site/) on GitHub Pages: https://reallyfloppypenguin.github.io/OpenSkydive/
+# The website (site/) on GitHub Pages: https://reallyfloppypenguin.github.io/UltraDive/
 on:
   push:
     branches: [main]

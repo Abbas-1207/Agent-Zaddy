@@ -6,8 +6,8 @@ import threading
 import numpy as np
 import pytest
 
-from openskydive import guard, platform as plat
-from openskydive.audio import CHUNK, RATE, Mic
+from ultradive import guard, platform as plat
+from ultradive.audio import CHUNK, RATE, Mic
 
 
 def test_platform_detection():
@@ -73,7 +73,7 @@ def test_hud_renders_offscreen():
     from PySide6.QtWidgets import QApplication
     from PySide6.QtGui import QImage
     app = QApplication.instance() or QApplication([])
-    from openskydive.overlay_qt import Hud
+    from ultradive.overlay_qt import Hud
     hud = Hud(composited=True, settings={"reduce_motion": True, "remember_position": False})
     for cmd in [{"op": "state", "state": "listening"}, {"op": "level", "v": 0.8},
                 {"op": "you", "text": "open the browser"}, {"op": "state", "state": "thinking", "text": "Planning"},
@@ -87,7 +87,7 @@ def test_hud_renders_offscreen():
 
 def test_voice_pipeline_skips_captions_when_busy():
     import queue
-    from openskydive.transcribe import VoicePipeline
+    from ultradive.transcribe import VoicePipeline
 
     class Slow:
         name = "local"
@@ -113,10 +113,10 @@ def test_app_builds_and_saves_settings(tmp_path, monkeypatch):
     pytest = __import__("pytest")
     pytest.importorskip("PySide6")
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    monkeypatch.setenv("OPENSKYDIVE_HOME", str(tmp_path))
+    monkeypatch.setenv("ULTRADIVE_HOME", str(tmp_path))
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication([])
-    from openskydive import app as A, config
+    from ultradive import app as A, config
     app.setStyleSheet(A.qss())
     w = A.Main()
     for i in range(3):
@@ -125,7 +125,7 @@ def test_app_builds_and_saves_settings(tmp_path, monkeypatch):
     cfg = config.load()
     assert cfg["speed"] == "fastest" and cfg["hud"]["reduce_motion"] is True
     assert config.cli_defaults()["speed"] == "fastest"
-    assert "You" in A.transcript_html("- `12:00:00` **You (typed)**: hi\n- `12:00:01` **OpenSkydive**: done: **ok**")
+    assert "You" in A.transcript_html("- `12:00:00` **You (typed)**: hi\n- `12:00:01` **UltraDive**: done: **ok**")
     w.close()
 
 
@@ -135,10 +135,10 @@ def test_settings_controls_never_overlap_text(tmp_path, monkeypatch):
     pytest = __import__("pytest")
     pytest.importorskip("PySide6")
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    monkeypatch.setenv("OPENSKYDIVE_HOME", str(tmp_path))
+    monkeypatch.setenv("ULTRADIVE_HOME", str(tmp_path))
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication([])
-    from openskydive import app as A
+    from ultradive import app as A
     app.setStyleSheet(A.qss())
     w = A.Main()
     w.show()
@@ -163,12 +163,12 @@ def test_app_and_pill_remember_between_opens(tmp_path, monkeypatch):
     pytest = __import__("pytest")
     pytest.importorskip("PySide6")
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    monkeypatch.setenv("OPENSKYDIVE_HOME", str(tmp_path))
+    monkeypatch.setenv("ULTRADIVE_HOME", str(tmp_path))
     from PySide6.QtCore import QPoint, Qt
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication([])
-    from openskydive import app as A, config
+    from ultradive import app as A, config
     config.update(app={"onboarded": True})
     w = A.Main()
     w.show()
@@ -184,7 +184,7 @@ def test_app_and_pill_remember_between_opens(tmp_path, monkeypatch):
     assert config.load()["speed"] == "fastest" and config.load()["whisper_model"] == "tiny"
     w2.close()
 
-    from openskydive.overlay_qt import Hud, M
+    from ultradive.overlay_qt import Hud, M
     hud = Hud(composited=True)
     hud.show()
     start = hud.geometry().topLeft()
@@ -209,7 +209,7 @@ def test_toggle_stays_in_place_when_flipped():
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtWidgets import QApplication
     from PySide6.QtTest import QTest
-    from openskydive.app import SettingRow, Toggle
+    from ultradive.app import SettingRow, Toggle
     app = QApplication.instance() or QApplication([])
     t = Toggle(True, "x")
     row = SettingRow("Listen when the app opens", "Start listening right away.", t)
@@ -231,7 +231,7 @@ def test_mic_reopens_after_host_error(monkeypatch):
         import sounddevice as sd
     except (ImportError, OSError):          # no PortAudio on this machine
         pytest.skip("sounddevice unavailable")
-    from openskydive import audio
+    from ultradive import audio
     opened = []
 
     class FakeStream:
@@ -265,10 +265,10 @@ def test_mic_reopens_after_host_error(monkeypatch):
 def test_onboarding_on_first_open_then_sample_task(tmp_path, monkeypatch):
     pytest.importorskip("PySide6")
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    monkeypatch.setenv("OPENSKYDIVE_HOME", str(tmp_path))
+    monkeypatch.setenv("ULTRADIVE_HOME", str(tmp_path))
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication([])
-    from openskydive import app as A, config
+    from ultradive import app as A, config
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     w0 = A.Main()                                  # no key yet: "Try it" leads to Settings instead
     for _ in range(2):
@@ -276,7 +276,7 @@ def test_onboarding_on_first_open_then_sample_task(tmp_path, monkeypatch):
     assert w0.welcome.next.text() == "Add a key"
     w0.welcome.next.click()
     assert w0.pages.currentWidget() is w0.settings
-    assert w0.run.prompt.toPlainText().startswith("Star the openskydive repo")
+    assert w0.run.prompt.toPlainText().startswith("Star the ultradive repo")
     w0.close()
     config.update(model="ollama:llava", app={"onboarded": False})    # a local model needs no key
     w = A.Main()
@@ -288,7 +288,7 @@ def test_onboarding_on_first_open_then_sample_task(tmp_path, monkeypatch):
     w.welcome.next.click()
     assert w.welcome.next.text() == "Try it"
     w.welcome.next.click()
-    assert started and started[0].startswith("Star the openskydive repo on github")
+    assert started and started[0].startswith("Star the ultradive repo on github")
     assert w.pages.currentWidget() is w.run and w.side.isVisible()
     assert config.load()["app"]["onboarded"] is True
     w.close()
@@ -325,7 +325,7 @@ def test_pill_done_card_scrolls_long_summaries():
     from PySide6.QtGui import QWheelEvent
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication([])
-    from openskydive.overlay_qt import Hud
+    from ultradive.overlay_qt import Hud
     hud = Hud(composited=True, settings={"reduce_motion": True, "remember_position": False})
     long = "\n".join(f"- item {i}: a fairly long line of summary text to wrap" for i in range(80))
     hud.handle({"op": "state", "state": "done", "text": "**Found 80 things**\n\n" + long})

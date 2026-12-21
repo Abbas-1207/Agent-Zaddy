@@ -1,12 +1,12 @@
 """Plugins: give the agent new actions with a small Python file.
 
-Put a file in the plugins folder (~/.openskydive/plugins, or Settings → Plugins → Open folder):
+Put a file in the plugins folder (~/.ultradive/plugins, or Settings → Plugins → Open folder):
 
     # weather.py
     NAME = "Weather"
     DESCRIPTION = "Look up the weather for a city."
 
-    from openskydive.plugins import action
+    from ultradive.plugins import action
 
     @action("weather", example='{"a":"weather","city":"Paris"}', help="current weather for a city")
     def weather(args, ctx):
@@ -24,7 +24,7 @@ Plugins are off until you switch them on in Settings: a plugin is ordinary Pytho
 with your permissions, so only turn on ones you trust. NAME and DESCRIPTION are read without
 running the file, so listing plugins is safe.
 
-Installed packages can also offer plugins through the "openskydive.plugins" entry-point group.
+Installed packages can also offer plugins through the "ultradive.plugins" entry-point group.
 """
 from __future__ import annotations
 
@@ -122,7 +122,7 @@ def discover() -> list[Plugin]:
         out.append(Plugin(id=p.stem, name=name, description=desc, path=str(p), enabled=bool(on.get(p.stem))))
     try:
         from importlib.metadata import entry_points
-        for ep in entry_points(group="openskydive.plugins"):
+        for ep in entry_points(group="ultradive.plugins"):
             out.append(Plugin(id=f"pkg:{ep.name}", name=ep.name, description=f"from the {ep.value} package",
                               path=ep.value, enabled=bool(on.get(f"pkg:{ep.name}"))))
     except Exception:
@@ -135,12 +135,12 @@ def _import(p: Plugin):
     _registering = []
     if p.id.startswith("pkg:"):
         from importlib.metadata import entry_points
-        ep = next(e for e in entry_points(group="openskydive.plugins") if f"pkg:{e.name}" == p.id)
+        ep = next(e for e in entry_points(group="ultradive.plugins") if f"pkg:{e.name}" == p.id)
         mod = ep.load()
         import inspect
         mod = mod if inspect.ismodule(mod) else sys.modules.get(getattr(mod, "__module__", ""), mod)
     else:
-        spec = importlib.util.spec_from_file_location(f"openskydive_plugin_{p.id}", p.path)
+        spec = importlib.util.spec_from_file_location(f"ultradive_plugin_{p.id}", p.path)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
     p.name = str(getattr(mod, "NAME", p.name))
@@ -206,13 +206,13 @@ class Registry:
         return f"{a.name} → {text}" if text else f"{a.name} done"
 
 
-TEMPLATE = '''"""Example plugin: rename this file and change it (see openskydive/plugins.py for the details)."""
+TEMPLATE = '''"""Example plugin: rename this file and change it (see ultradive/plugins.py for the details)."""
 NAME = "Dice"
 DESCRIPTION = "Roll dice, as an example of a plugin action."
 
 import random
 
-from openskydive.plugins import action
+from ultradive.plugins import action
 
 
 @action("roll", example='{"a":"roll","sides":6}', help="roll a die and get the number")
