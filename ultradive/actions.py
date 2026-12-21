@@ -142,7 +142,10 @@ class Executor:
         from .platform import make_keyboard
         self.kb = make_keyboard()
         self._injecting_until = 0.0
+        self._keys_until = 0.0                # injected key presses can arrive late on a busy machine
         self._last_injected_pos = None
+        from .injected import RecentPoints
+        self._our_points = RecentPoints()     # every point our own moves passed through, for a moment
         self.paused = threading.Event()       # set while the user is driving
         self.stopped = threading.Event()      # set by double-Esc
         self.user_activity_t = 0.0
@@ -158,7 +161,8 @@ class Executor:
             if now < self._injecting_until:
                 anchor[:] = [x, y, now]
                 return
-            if self._last_injected_pos and abs(x - self._last_injected_pos[0]) + abs(y - self._last_injected_pos[1]) < 4:
+            if self._our_points.ours(x, y, now):   # one of our own moves, delivered late
+                anchor[:] = [x, y, now]
                 return
             # Only real movement counts: 8 px within a second. A drifting TrackPoint or a jittery
             # mouse moves a pixel now and then; that isn't someone using the computer.
@@ -172,7 +176,7 @@ class Executor:
             self.paused.set()
 
         def on_press(key):
-            if time.monotonic() < self._injecting_until:
+            if time.monotonic() < max(self._injecting_until, self._keys_until):
                 return
             if key == keyboard.Key.esc:
                 now = time.monotonic()
@@ -226,6 +230,7 @@ class Executor:
                 self._inject()
                 self.m.position = p
                 self._last_injected_pos = p
+                self._our_points.add(*p)
                 time.sleep(1 / 120)
             return
         steps = 1 if self.cursor_speed <= 0 else max(1, int(dist / self.cursor_speed / 0.008))
@@ -235,6 +240,7 @@ class Executor:
             p = (round(sx + (tx - sx) * i / steps), round(sy + (ty - sy) * i / steps))
             self.m.position = p
             self._last_injected_pos = p
+            self._our_points.add(*p)
             if steps > 1:
                 time.sleep(0.008)
 
@@ -265,6 +271,7 @@ class Executor:
                 self.kb.combo("tab")
             else:
                 self.kb.char(ch)
+            self._keys_until = time.monotonic() + 0.6
             if self.type_delay:
                 time.sleep(self.type_delay)
 
@@ -276,6 +283,7 @@ class Executor:
             self._check()
             self._inject(0.3)
             self.kb.combo(combo)
+            self._keys_until = time.monotonic() + 0.6
 
     # -- dispatcher ----------------------------------------------------
     def run(self, a: dict) -> str:

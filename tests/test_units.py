@@ -410,3 +410,14 @@ def test_every_face_style_draws_every_mood():
                             seen.add(repr(shapes))
         assert len(seen) > 8, sid                     # moods, blinks and talking actually look different
     assert faces.style_id("nope") == faces.DEFAULT
+
+
+def test_own_moves_delivered_late_are_not_the_user():
+    from ultradive.injected import RecentPoints
+    pts = RecentPoints(keep_s=2.0)
+    for i in range(20):                       # a smooth move from (100, 100) to (290, 100)
+        pts.add(100 + i * 10, 100, now=10.0 + i / 120)
+    assert pts.ours(150, 100, now=10.6)       # an old point of that path, arriving late: ours
+    assert pts.ours(152, 101, now=11.5)       # within a few px
+    assert not pts.ours(150, 140, now=10.6)   # somewhere else: the user
+    assert not pts.ours(150, 100, now=12.5)   # too long ago to be a late event
