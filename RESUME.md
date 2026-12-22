@@ -73,3 +73,7 @@ xvfb-run -a -s "-screen 0 1280x800x24" python tests/smoke_platform.py
 xvfb-run -a -s "-screen 0 1024x700x24" python tests/e2e_sandbox.py
 ULTRADIVE_HUD=tk xvfb-run -a -s "-screen 0 1024x700x24" python tests/e2e_sandbox.py
 ```
+
+## Publishing note
+
+GitHub accepted the application, tests, packaging and documentation in `40b5571`. Updating the branch with the CI and release workflow edits produced server errors. Both workflows remain at the upstream revision. Run the full pytest command above to include the Window 2 suite. The existing release workflow still expects upstream artifact names, so do not use it to publish an installer until it has been updated. The companion workflow patch was checked locally with `git apply --check`. No installer was published.
