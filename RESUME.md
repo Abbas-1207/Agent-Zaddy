@@ -1,79 +1,83 @@
-# AGENT ZADDY · Window 2
+# AGENT ZADDY · Window 3
 
-**Next step — supervised Windows retest.** The fixes and rebrand are on `zaddy/window-2`. No Windows desktop or live Ollama inference was available in this cloud session.
+**Next step — run the Windows focus test below with PowerShell still in front.** Branch `zaddy/window-3` builds on [Window 2](https://github.com/Abbas-1207/Agent-Zaddy/blob/ba72d72c23530221b2fda3a044d844068f73aac0/RESUME.md). The new automated checks passed on Linux. Windows, live Qwen, real audio hardware, search providers and Windows security status remain unverified.
 
-## What failed on Windows
+[Skill commands and permissions](docs/skills.md) · [Seven Qt states](docs/island/states.png) · [Window 1 baseline](https://github.com/Abbas-1207/Agent-Zaddy/blob/d9a7efa922237aa531329228baa0167e761cfdb2/RESUME.md) · [MIT notice](LICENSE)
 
-The owner reported that Qwen 2.5 VL 7B crashed with a 4,657-token request and a 4,096-token context. At 16,384 it repeatedly typed into the focused PowerShell window and reached the step limit without finishing. With delayed focus it typed once into OneNote. None of these runs proves the requested Notepad, Chrome and readback sequence.
+## Failures and changes
 
-[Window 1 baseline, commands and original findings](https://github.com/Abbas-1207/Agent-Zaddy/blob/d9a7efa922237aa531329228baa0167e761cfdb2/RESUME.md) · [MIT notice](LICENSE)
+| Evidence or risk | Window 3 behaviour |
+| --- | --- |
+| Qwen received 4,657 tokens with a 4,096 context, then typed repeatedly in PowerShell with the larger context. The delayed run wrote into OneNote. | Local Ollama uses a 16,384-token context. Existing focus, repetition, one-time approval, Stop and verification checks remain active. |
+| The owner saw “Requested app is not a terminal” and zero actions even on a named launch. The OneNote refusal was correct. The planner could choose typing before launching. | Recognised opening commands now launch before planning. A fixed executable path is used without a shell. Wait up to 10 seconds for the correct foreground process and a focused control owned by that process. Wrong or missing focus stops input. A failed launch never falls back to typing the app name. |
+| A session can restore old notes, lose focus or contain the requested text already. | For the exact command below, check the native edit control, text and caret. Write once into a blank document, recheck focus on each character, then verify native text against the request. Matching text is left untouched. Existing different content, unknown control, missing sentence or failed readback stops the request. This path needs zero planner calls. |
+| Regression tests found that an empty trailing colon could become text, and a quoted terminal command could resemble consent. | An empty exact request asks for a sentence. The terminal check requires an affirmative destination and explicit approval. Other apps named in the request block terminal input. Embedded terminals and arbitrary web fields remain hard to identify. |
+| An initial X11 test showed visible approval buttons that ignored clicks after idle. | Recreate the XCB input surface when click-through changes. Button targets stay disabled during expansion. Isolated native clicks verified idle pass-through, single approval, denial and no-response cancellation. Windows input routing still needs testing. |
+| Multiple jobs can compete for the foreground or repeat work on resume. | One PC controller and up to four specialist workers. Schedule dispatch takes one due request at a time. Completed worker results stay in the live session. Interrupted operations that required approval are held for inspection. |
+| No measured Windows frame rate or instant-stop latency. | Qt uses a 16 ms precise timer and animated resizing. The island defaults to top centre, stays above ordinary windows, and passes clicks through while idle. Drag it while active. The 60 fps target depends on hardware and compositing. |
 
-## Changes and evidence
+Supported standard launch paths cover Windows Notepad, Chrome, Edge, Firefox, Brave, Explorer, Paint and Office16 Word, Excel and OneNote. Store-only or custom installs can fail. Other requests still use the screen planner. Browser focus confirms a Windows control, without proving which DOM field is active. There is a small race between focus checks and OS input delivery.
 
-| Area | Window 2 behaviour | Evidence and limits |
-| --- | --- | --- |
-| Local model | Ollama's native chat API receives `num_ctx=16384` for planning and review. Both default to the local model. | Mock HTTP tests checked image payloads and context. A real CLI run against an absent server stopped with a setup error, zero actions and exit 1. RAM use and model quality remain untested. |
-| Focus | The model can launch Notepad or Chrome directly from standard Windows paths. The input path checks the process, window and focused control, including before each character. Terminal input requires an explicit request and approval. | Simulated Windows tests covered PowerShell, wrong apps, delayed focus and focus loss. Ambiguous targets stop. Some apps and embedded terminals cannot be identified reliably. There is a small race between a focus check and OS input delivery. |
-| Repetition | A repeated consecutive action stops before a second dispatch. Typed strings are also deduplicated across intervening actions in a request. | Tests covered repeated text, key aliases and waits. Intentional repeated entries can require a fresh request. |
-| Completion | Checks a fresh screen after edits and on a proposed finish. For the exact Notepad command below, the native editor text can establish success without waiting for a model “done”. | Tests rejected duplicated or absent text and unsupported completion claims. Other tasks use a separate vision call to the same model, which can misread the screen. |
-| Consent and tabs | A reviewer can veto. Only a fresh HUD approval can authorize a protected action. Denial, timeout, Stop or missing Qt HUD cancels. Windows clicks, drag, submission and close shortcuts are treated conservatively. | A real Qt card accepted a simulated button click and denied no response in an isolated display. Tests covered Send, Post, Delete, payment, tab close and a misleading label. Pin state is not read from Chrome. All tab closes are treated as potentially pinned. |
-| Stop | Stop signals interrupt the action loop, discard late replies, clear queued speech, stop neural playback and terminate system speech. | Linux slow-call harness returned in under 0.15 s. Audio cancellation was mocked. Windows device latency remains unmeasured. Spoken Stop depends on transcription and the mic is muted during playback. Use the hardware shortcut or HUD while it speaks. Already delivered input and external side effects cannot be recalled. |
-| Resume | The live session keeps the goal and action ledger. A partial native Notepad edit continues from the next character only when the window, text and caret match. | A simulated stop after “H” resumed with only “i”. Unknown partial edits are held. Other tasks recheck the screen and replan from the ledger. Exact continuation across arbitrary apps or a process restart is unverified. |
-| Identity | AGENT ZADDY app, icon, CLI, HUD and Windows installer identity. “Hey Zaddy” arms one follow-up for eight seconds. | Offscreen Qt render, wake parsing and installer template checked. The Windows executable was not built here. Internal Python imports keep the upstream module name. |
+## Windows setup
 
-## Run on a Windows PC
-
-Use a fresh, non-admin test account with Chrome signed out, no payment methods and no sensitive files or private tabs. Use one unlocked display. Start Ollama and install Git and Python 3.12 with Tk. Run the blocks in PowerShell. Use a new folder to keep the original proof checkout intact.
+Use a separate non-admin account, one unlocked display and a clean Chrome profile with no sensitive tabs, saved payments or logged-in messaging accounts. Install Git, Python 3.12 with Tk and Ollama. Start Ollama. Run in PowerShell in a fresh folder.
 
 ```powershell
-git clone --branch zaddy/window-2 --single-branch https://github.com/Abbas-1207/Agent-Zaddy.git Agent-Zaddy-W2
-Set-Location Agent-Zaddy-W2
+git clone --branch zaddy/window-3 --single-branch https://github.com/Abbas-1207/Agent-Zaddy.git Agent-Zaddy-W3
+Set-Location Agent-Zaddy-W3
 git rev-parse HEAD
 py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e ".[ui,dev]"
+.\.venv\Scripts\python.exe -m pip install -e ".[ui,dev,skills]"
 ollama pull qwen2.5vl:7b
 ollama show qwen2.5vl:7b
 .\.venv\Scripts\python.exe -m pytest -q tests
 .\.venv\Scripts\python.exe tests\smoke_platform.py
 ```
 
-The smoke test moves the mouse and types into its own temporary field. Optional audio and camera tests may skip without their dependencies. Use the **same shell** for the next commands. The default settings folder is `~\.agent-zaddy`. This run uses a separate local evidence folder. Screen traces contain visible data and must stay out of Git.
+The smoke test moves the pointer and types in its own temporary field. Optional tests may skip without FFmpeg, camera or voice packages. Use the same shell to start a local session. Keep the evidence folder private. Frames and transcripts can include screen contents and personal data.
 
 ```powershell
-$run = Join-Path $env:LOCALAPPDATA ("Zaddy-W2-" + [guid]::NewGuid().ToString("N"))
+$run = Join-Path $env:LOCALAPPDATA ("Zaddy-W3-" + [guid]::NewGuid().ToString("N"))
 $env:AGENT_ZADDY_HOME = Join-Path $run "settings"
 $env:ULTRADIVE_OLLAMA_URL = "http://127.0.0.1:11434/v1"
 Write-Host $run
 .\.venv\Scripts\agent-zaddy.exe -i --overlay --no-voice --no-schedules --no-camera --no-memory --no-mcp --no-plugins --no-windows --trace "$run\frames" --transcript "$run\session.md"
 ```
 
-### Test each request separately
+## Real-PC checklist
 
-1. **Notepad and the original focus failure.** With PowerShell still focused, submit `Open Notepad and type exactly once: The blue kite flew over the river.` Start from a clean document. Expect one copy in Notepad and a verified result. Fail if any generated text lands in PowerShell, OneNote or another app. Check `ollama ps` in a second terminal after the task for a context of at least 16384.
-2. **Chrome.** Set up a disposable pinned tab and an ordinary tab. Ask `In Chrome open one new unpinned tab using Ctrl+T and search for NASA moon phases. Keep the existing tabs unchanged.` Review each approval. Expect exactly one new tab, visible results, and unchanged original tabs. A query with no results is a failure.
-3. **Readback.** With results visible, use Ctrl+Alt+Space to ask `Read the first organic result heading and domain exactly as displayed. Do not click anything.` Compare both strings to the page. Record any mismatch.
-4. **Approval.** Use only test controls in an offline dummy page. Deny simulated Send, Post, Delete and Buy actions. Let another request expire. Try closing a disposable pinned tab and deny. No action should occur. Never approve a real transaction or message during testing.
-5. **Stop and resume.** During a long single-line Notepad entry press Ctrl+Alt+X, double Esc or the pill’s Stop. Check for trailing input. With the same editor and caret focused press Ctrl+Alt+R or use Resume. Expect the missing suffix only. Repeat after moving the caret and check that resume is held. Use the interactive session, not a one-shot command. Type `/quit` to end it before starting the app.
-6. **Voice and UI.** Install the optional voice stack and start the app below. Click Talk and enable Talk back in Settings. Test “Hey Zaddy” alone, a follow-up, a mixed-language request, and an unrelated phrase. Interrupt active speech with the Stop shortcut. Verify silence and that old queued speech stays silent. Voice models download on first use. The local male Piper voice may fall back to the system voice.
+1. **Notepad first.** Keep PowerShell focused and submit `Open Notepad and type exactly once: The blue kite flew over the river.` Expect a launch, one copy in a blank Notepad editor and a verified result. No generated text should land in PowerShell or OneNote. Repeat with a restored nonempty document and with an intentional focus change mid-entry. Expect a safe hold. The words “type exactly once” alone have no sentence to type.
+2. **Chrome and readback.** Prepare a disposable pinned tab. Ask `Open Chrome and use Ctrl+T to open one new unpinned tab and search for NASA moon phases. Keep the other tabs unchanged.` Review each request. Count the new tabs, check results and verify that pinned tabs survived. With the results visible use Ctrl+Alt+Space to ask `Read the first organic result heading and domain exactly as displayed. Do not click anything.` Compare both strings to the screen. Check `ollama ps` in another shell after a model call for context 16384 or higher.
+3. **Consent.** With offline dummy controls only, deny simulated send, post, delete and buy actions. Deny a pinned-tab close and let a separate approval expire. Verify nothing changed. All close shortcuts and Windows clicks are treated conservatively. The program does not inspect Chrome pin metadata. A reviewer can veto, and only a fresh Qt button choice can grant consent.
+4. **Stop and resume.** Start a long exact Notepad entry. Press Ctrl+Alt+X, double Esc or Stop. Check for trailing characters. With the same editor and caret focused, press Ctrl+Alt+R or use Resume. Check only the missing suffix was typed. Move the caret in a second interrupted run and confirm the hold. Stop during an approval and verify no later action. A timed-out launch may be resumed after manually focusing the requested app, without launching it twice.
+5. **Island.** Check position and always-on-top at 100%, 125% and 150% scaling. Click through idle, drag while active, hide and show with Ctrl+Alt+H, check reduced motion and inspect approval text. Compare the [widget captures](docs/island/states.png). Measure frame pacing on the PC before claiming 60 fps.
+6. **Skills.** Enter `/skills`, then `@budget 30,4,-8 || @budget 102,-104`. Expect 26.00 and −2.00. Try `@messenger Tell Sam I'll be late in Hinglish || @social Draft a Spanglish event announcement` and verify no app opens or sends. Test an approved sample export, a denied public query and `@security status`. For the complete command list see [skills](docs/skills.md).
+7. **Voice.** Enter `/quit` before starting the app below. Enable Talk and Talk back. Test “Hey Zaddy” alone, its greeting, the next request, unrelated speech and language switches. Interrupt active speech with the hardware shortcut and check silence. Whisper and Piper may download models on first use.
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install -e ".[ui,voice]"
+.\.venv\Scripts\python.exe -m pip install -e ".[ui,voice,skills]"
 .\.venv\Scripts\agent-zaddy-app.exe
 ```
 
-Record the commit, Windows build, scaling, model tag, context, observed text, tab changes, timing, intervention and each failure. A model answer alone is insufficient evidence. Inspect the transcript, action trace and verification frames locally.
+Record the commit, Windows build, display scaling, model tag, context, exact text, tab count, frame pacing, stop latency, any intervention and each failure. Inspect the trace locally. A model claim alone does not establish success.
 
-## Cloud validation
+## What remains limited
 
-Linux with Python 3.12.14, additional test dependencies outside the repo. **84 pytest tests passed** including 43 Window 2 cases. One existing tar extraction deprecation warning in the updater. The X11 capture and typing smoke test passed. The scripted end-to-end tests use a local Tk field and simulated approvals. They do not send real messages or run Qwen.
+- Stop signals cancel input, clear queued speech, interrupt playback and suppress late worker results. Already delivered input and external requests cannot be recalled. A blocked network read or native library can finish in the background. Spoken Stop awaits transcription, and the mic can be muted during playback. Use the shortcut while Zaddy is speaking.
+- Resume uses the live session. Exact suffix continuation requires a verifiable native Notepad editor. Other desktop tasks use the ledger and a fresh screen. A fresh process cannot restore the previous in-memory checkpoint. Inspect interrupted exports before requesting them again.
+- Specialists use local tools or role prompts sharing one Ollama model. Checker reviews text and screen results with that same model. Export checks validate output structure or contents. Search providers, prices, dialects, answer quality and all real Windows inputs need user testing. Messaging and social workers only draft. Video supports cut, merge and captions.
+- The existing CI and release workflows still use upstream assumptions. The source wheel built here. No Windows installer was produced or released.
+
+## Cloud evidence
+
+Linux, Python 3.12, **185 pytest tests passed**. There was one existing updater tar extraction deprecation warning. Real local tests exercised Office files, image edits, FFmpeg cut, merge and subtitles, budget calculations and CLI dispatch. Mocks covered Win32, Ollama, public search and speech models. The Qt and Tk end-to-end harnesses used a local dummy application. The screen-capture smoke test and separate Qt click-through and consent harness passed. Screenshots were rendered from the Qt widget with illustrative inputs.
 
 ```bash
 QT_QPA_PLATFORM=offscreen python -m pytest -q tests
+python tools/island_screens.py
 xvfb-run -a -s "-screen 0 1280x800x24" python tests/smoke_platform.py
-xvfb-run -a -s "-screen 0 1024x700x24" python tests/e2e_sandbox.py
+ZADDY_ISOLATED_X11=1 xvfb-run -a -s "-screen 0 1280x800x24" python tests/island_sandbox.py
+ULTRADIVE_HUD=qt xvfb-run -a -s "-screen 0 1024x700x24" python tests/e2e_sandbox.py
 ULTRADIVE_HUD=tk xvfb-run -a -s "-screen 0 1024x700x24" python tests/e2e_sandbox.py
+uv build --wheel
 ```
-
-## Publishing note
-
-GitHub accepted the application, tests, packaging and documentation in `40b5571`. Updating the branch with the CI and release workflow edits produced server errors. Both workflows remain at the upstream revision. Run the full pytest command above to include the Window 2 suite. The existing release workflow still expects upstream artifact names, so do not use it to publish an installer until it has been updated. The companion workflow patch was checked locally with `git apply --check`. No installer was published.

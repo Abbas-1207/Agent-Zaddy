@@ -1,21 +1,9 @@
-"""AGENT ZADDY's on-screen UI (the "HUD"), modelled on Skydive's floating control.
+"""AGENT ZADDY Dynamic Island process bridge and legacy Tk fallback.
 
-  ╭──────────────────────────────────────────────────────────────╮
-  │ ◉  ▂▅▇▅▂  "open the browser and search for…"            ■ Stop│
-  │           Clicking 'Search' …                                 │
-  ╰──────────────────────────────────────────────────────────────╯
-  * a pill at the bottom centre: state orb (listening / thinking / acting /
-    paused / confirm / done), live mic waveform, your live caption, what the
-    agent is doing, and a Stop button;
-  * rings that ripple out around every click target (click-through);
-  * confirmations turn the pill red with a countdown bar ("Esc to cancel").
-
-It runs as a subprocess (`python -m ultradive.overlay`) fed JSON commands on stdin,
-so Tk never blocks the agent; it writes "stop" on stdout when Stop is clicked.
-Windows never take keyboard focus: X11 override-redirect + Shape extension
-(rounded, click-through rings); Windows WS_EX_NOACTIVATE + colour-key
-transparency; macOS 'help'/'noActivates' window style.
+The Qt island uses an explicit Deny / Approve once card. The Tk fallback
+can display status and questions but cannot authorize protected actions.
 """
+
 from __future__ import annotations
 
 import json
@@ -36,6 +24,7 @@ class Overlay:
 
     def __init__(self, enabled: bool = True, display: str | None = None, on_stop=None, on_answer=None,
                  on_resume=None):
+        self._send_lock = threading.Lock()
         self.proc = None
         self.on_stop = on_stop
         self.on_answer = on_answer  # called with the text when the user answers a question on the pill
@@ -100,8 +89,9 @@ class Overlay:
     def _send(self, **cmd):
         if self.enabled:
             try:
-                self.proc.stdin.write(json.dumps(cmd) + "\n")
-                self.proc.stdin.flush()
+                with self._send_lock:
+                    self.proc.stdin.write(json.dumps(cmd) + "\n")
+                    self.proc.stdin.flush()
             except Exception:
                 pass
 
@@ -146,8 +136,12 @@ class Overlay:
             self.stream.ignore(f"ring{x},{y}", (x - 50, y - 50, 100, 100), ttl=0.75)
         self._send(op="ring", x=x, y=y, color=color)
 
+    def jobs(self, names):
+        self._send(op="jobs", names=list(names))
+
     def ask(self, text: str, options=()):
-        self._send(op="ask", text=text, options=list(options))
+        approval = len(options) == 2 and options[0] == "Deny" and options[1].startswith("Approve ")
+        self._send(op="approval" if approval else "ask", text=text, options=list(options))
 
     def confirm(self, text: str, seconds: float):
         self._send(op="confirm", text=text, seconds=seconds)

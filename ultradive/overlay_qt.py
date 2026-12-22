@@ -1,6 +1,6 @@
 """The Qt HUD ("the pill"): AGENT ZADDY's on-screen UI. Falls back to the Tk HUD in overlay.py.
 
-Monochrome and quiet: a small black pill with one glyph per state (never colour alone),
+Dynamic Island with one glyph per state,
 the current action, and a Stop button. It grows into a card for a question (answer options
 plus a text box) or the final summary (rendered Markdown). Drag it anywhere; it remembers
 where. It never takes keyboard focus, except while you type an answer. Click rings are
@@ -9,7 +9,7 @@ input-transparent.
 JSON-lines protocol on stdin (the same as overlay.py):
   {"op":"state","state":"thinking","text":"…"}  ready|listening|thinking|acting|waiting|paused|confirm|done|stopped
   {"op":"ask","text":"Which one?","options":["A","B"]}
-  {"op":"confirm","text":"Send the message?","seconds":3}
+  {"op":"approval","text":"Allow this action?","options":["Deny","Approve <nonce>"]}
   {"op":"level","v":0.6}   {"op":"ring","x":500,"y":300}   {"op":"you","text":"…"} (never shown)
 Writes to stdout: "stop", "answer <json string>", "geom x y w h", "opts [[x,y,w,h],…]".
 
@@ -37,12 +37,14 @@ from .ui_style import DANGER, font
 LABELS = {"ready": "Ready", "listening": "Listening", "thinking": "Thinking", "acting": "Working",
           "waiting": "Waiting",
           "paused": "Paused · you're in control", "confirm": "Confirm", "done": "Done", "stopped": "Stopped",
-          "ask": "Question"}
+          "ask": "Question", "approval": "Approval required"}
 STATES = set(LABELS)
-W, H, R, M = 336, 40, 20, 16      # pill width / height / radius, shadow margin
-WI = 82                           # idle pill: just the state glyph and Stop, no text
-WX, PAD = 448, 18                 # card width, card padding
-CARD_R = 18
+W, H, R, M = 410, 66, 33, 16      # pill width / height / radius, shadow margin
+WI, HI = 132, 36                  # compact, input-transparent idle state
+WX, PAD = 452, 22                 # card width, card padding
+CARD_R = 27
+ACCENTS = {"listening": "#65EAD9", "thinking": "#B5A1FF", "acting": "#8AC4FF",
+           "approval": "#FFC875", "stopped": "#FF9196", "ask": "#8AC4FF", "paused": "#FFC875"}
 # The pill's colours: dark by default; light when the app's theme is light (Settings → Appearance).
 FG, BG = (255, 255, 255), (12, 12, 13)
 SURFACE = QColor(12, 12, 13, 240)
@@ -326,7 +328,7 @@ class Hud(QWidget):
     _offset = QPointF(0, 0)          # where the drawn shape sits while a resize animates
 
     def __init__(self, composited: bool, settings: dict | None = None):
-        super().__init__(None, _flags())
+        super().__init__(None, _flags(click_through=True))
         self.composited = composited
         self.cfg = settings if settings is not None else config.load().get("hud", {})
         self.calm = bool(self.cfg.get("reduce_motion"))
@@ -334,7 +336,11 @@ class Hud(QWidget):
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
         self.setFocusPolicy(Qt.NoFocus)
         self.setMouseTracking(True)
-        self.f_text = font(9.75, 500)
+        self.setWindowTitle("AGENT ZADDY · Dynamic Island")
+        self.jobs = []
+        self.f_text = font(10.5, 550)
+        self.f_tag = font(8, 675)
+        self.f_tag.setLetterSpacing(QFont.AbsoluteSpacing, 1.25)
         self.f_label = font(8.5, 600)
         self.f_body = font(10.25, 400)
         self.f_chip = font(9.5, 500)
@@ -383,14 +389,16 @@ class Hud(QWidget):
         self.edit.installEventFilter(self)
         self.edit.hide()
 
-        self.pw, self.ph = W, H
-        self.resize(W + 2 * M, H + 2 * M)
+        self.pw, self.ph = WI, HI
+        self.resize(WI + 2 * M, HI + 2 * M)
         self._place()
         self._apply_mask()
         self.state_t = time.monotonic()
         t = QTimer(self)
         t.timeout.connect(self._tick)
-        t.start(33)
+        self.frame_timer = t
+        t.setTimerType(Qt.PreciseTimer)
+        t.start(16)
         # Settings → The pill / Appearance apply straight away: watch the settings file.
         self._hidden_by_setting = False
         self._hidden_by_shortcut = False
@@ -494,7 +502,8 @@ class Hud(QWidget):
             self.resumable = False
             self.set_state("ready", "")
             self._relayout()
-        self.update()
+        if self.isVisible() and (not self.idle or self._anim and self._anim.state() == QVariantAnimation.Running):
+            self.update()
 
     # ---------------------------------------------------------------- geometry
     def _place(self):
@@ -504,14 +513,14 @@ class Hud(QWidget):
             x, y = self._clamp(int(pos[0]), int(pos[1]))
             self.move(x - M, y - M)
         else:
-            self.move(scr.x() + (scr.width() - self.width()) // 2, scr.bottom() - self.height() - 4)
+            self.move(scr.x() + (scr.width() - self.width()) // 2, scr.top() + 12 - M)
 
     def _clamp(self, x: int, y: int) -> tuple[int, int]:
         """Keep a full-width pill (top-left at x, y) inside the screen it's on."""
-        scr = QGuiApplication.screenAt(QPoint(x + W // 2, y + H // 2)) or QGuiApplication.primaryScreen()
+        scr = QGuiApplication.screenAt(QPoint(x + self.pw // 2, y + self.ph // 2)) or QGuiApplication.primaryScreen()
         a = scr.availableGeometry()
-        return (min(max(x, a.left() + 4), a.right() - W - 4),
-                min(max(y, a.top() + 4), a.bottom() - H - 4))
+        return (min(max(x, a.left() + 4), a.right() - self.pw - 4),
+                min(max(y, a.top() + 4), a.bottom() - self.ph - 4))
 
     @property
     def pill(self) -> QRectF:
@@ -519,12 +528,12 @@ class Hud(QWidget):
 
     @property
     def radius(self) -> float:
-        return CARD_R if self.expanded else R
+        return CARD_R if self.expanded else self.ph / 2
 
     @property
     def btn(self) -> QRectF:
-        d = 28
-        return QRectF(M + self.pw - d - 6, M + (H - d) / 2, d, d)
+        d = 32
+        return QRectF(M + self.pw - d - 16, M + (H - d) / 2, d, d)
 
     def report_geometry(self):
         """Tell the agent where the pill is (change detection ignores it; tests click options)."""
@@ -545,12 +554,12 @@ class Hud(QWidget):
 
     @property
     def idle(self) -> bool:
-        """Nothing happening: no text, just the glyph and the Stop button."""
+        """Only an idle island lets clicks pass through to the foreground application."""
         return not self.expanded and self.state == "ready" and not self.text   # "listening" shows its label
 
     def _content_size(self):
         if not self.expanded:
-            return (WI if self.idle else W), H
+            return (WI, HI) if self.idle else (W, H)
         inner = WX - 2 * PAD
         self.doc.setTextWidth(inner)
         scr_h = QGuiApplication.primaryScreen().availableGeometry().height()
@@ -563,19 +572,25 @@ class Hud(QWidget):
             fc = QFontMetrics(self.f_chip)
             x = PAD
             for o in self.options:
-                w = min(inner, fc.horizontalAdvance(o) + 28)
+                w = (inner - 8) // 2 if self.state == "approval" else min(inner, fc.horizontalAdvance(o) + 28)
                 if x + w > WX - PAD and x > PAD:
                     x, y = PAD, y + 38
-                self.opt_rects.append(QRectF(M + x, M + y, w, 30))
+                self.opt_rects.append(QRectF(M + x, M + y, w, 36))
                 x += w + 8
-            y += 30 + 12
+            y += 36 + 18
         if self.state == "ask":
             self.edit.setGeometry(int(M + PAD), int(M + y), int(inner), 34)
             y += 34 + 14
-        return WX, y
+        return WX, int(y)
 
     def _relayout(self):
         pw, ph = self._content_size()
+        if self._anim and self._anim.state() == QVariantAnimation.Running:
+            self._anim.stop()
+            offset = self._offset
+            self._offset = QPointF()
+            self.setGeometry(round(self.x() + offset.x()), round(self.y() + offset.y()),
+                             self.pw + 2 * M, self.ph + 2 * M)
         if not self.expanded and self._typing:
             self._set_typing(False)
         if (pw, ph) == (self.pw, self.ph):
@@ -586,7 +601,7 @@ class Hud(QWidget):
         g = self.geometry()
         scr = QGuiApplication.primaryScreen().availableGeometry()
         nw, nh = pw + 2 * M, ph + 2 * M
-        nx = g.center().x() - nw // 2
+        nx = g.x() + (g.width() - nw) // 2
         ny = g.bottom() + 1 - nh if g.center().y() > scr.center().y() else g.y()   # grow away from the edge
         nx = max(scr.left() - M, min(nx, scr.right() - nw + M + 1))
         ny = max(scr.top() - M, min(ny, scr.bottom() - nh + M + 1))
@@ -604,8 +619,8 @@ class Hud(QWidget):
         ex, ey = nx - canvas.x(), ny - canvas.y()
         w0, h0 = self.pw, self.ph
         a = QVariantAnimation(self)
-        a.setDuration(200 if growing else 150)    # exits a little faster than entrances
-        a.setEasingCurve(QEasingCurve.OutCubic)
+        a.setDuration(260 if growing else 200)    # exits a little faster than entrances
+        a.setEasingCurve(QEasingCurve.OutQuint)
         a.setStartValue(0.0)
         a.setEndValue(1.0)
 
@@ -636,7 +651,7 @@ class Hud(QWidget):
     def _expand(self, body: str, options=()):
         self.expanded, self.body, self.options = True, body, list(options)
         self.scroll_y = 0.0
-        if self.state == "ask":
+        if self.state in ("ask", "approval"):
             self.doc.setPlainText(body)
         else:
             self.doc.setMarkdown(body)
@@ -761,6 +776,17 @@ class Hud(QWidget):
     def set_state(self, state, text=None):
         self.state = state if state in STATES else "ready"
         self.state_t = time.monotonic()
+        through = self.state == "ready" and not text
+        if through != bool(self.windowFlags() & Qt.WindowTransparentForInput):
+            visible, rect = self.isVisible(), self.geometry()
+            # XCB retains the original empty input shape across flag changes.
+            if QGuiApplication.platformName() == "xcb":
+                self.hide()
+                self.destroy()
+            self.setWindowFlag(Qt.WindowTransparentForInput, through)
+            self.setGeometry(rect)
+            if visible:
+                self.show()
         if text is not None:
             self.text = text
         self.mood = mood_for(self.state, self.text if text is None else text)
@@ -770,13 +796,17 @@ class Hud(QWidget):
         if op == "quit":
             QApplication.quit()
             return
+        if op == "jobs":
+            self.jobs = [str(n) for n in cmd.get("names", [])]
+            self.update()
+            return
         if op == "state":
             st = cmd.get("state", "ready")
             raw = str(cmd.get("text") or "")
             self.resumable = st == "stopped" and bool(cmd.get("resumable"))
             if st in ("ready", "listening", "done", "stopped", "ask"):
                 self.progress = None
-            self.set_state(st, _plain(raw) if cmd.get("text") is not None else None)
+            self.set_state(st, _plain(raw))
             room = self.btn.left() - (M + 40) - 10
             if st == "done" and raw and ("\n" in raw.strip() or _plain(raw) != raw.strip()
                                          or QFontMetrics(self.f_text).horizontalAdvance(self.text) > room):
@@ -807,8 +837,8 @@ class Hud(QWidget):
             if cmd.get("text"):
                 self.set_state(self.state if self.state not in ("ready", "listening") else "acting",
                                _plain(cmd["text"]))
-        elif op == "ask":
-            self.set_state("ask", _plain(cmd.get("text", "")))
+        elif op in ("ask", "approval"):
+            self.set_state(op, str(cmd.get("text", "")))
             self._expand(str(cmd.get("text", "")).strip(), [str(o) for o in cmd.get("options", [])][:6])
         elif op == "you":                     # you spoke or typed: never echoed back
             if self.state in ("ready", "done", "stopped"):
@@ -833,9 +863,7 @@ class Hud(QWidget):
                 self._dodge()                 # never sit on what the agent is about to click
             Ring(x, y, self.composited, self.calm)
         elif op == "confirm":
-            self.conf_len = float(cmd.get("seconds", 3))
-            self.conf_end = time.monotonic() + self.conf_len
-            self.set_state("confirm", _plain(cmd.get("text", "")))
+            self.set_state("waiting", _plain(cmd.get("text", "")))
             self._collapse()
         if op in ("state", "you", "agent", "confirm") and not self.expanded:
             self._relayout()                  # idle (small, no text) <-> active (full width)
@@ -870,8 +898,10 @@ class Hud(QWidget):
         e.accept()
 
     def _hit(self, pos):
-        if self.btn.adjusted(-6, -6, 6, 6).contains(pos):
+        if not self.idle and self.btn.adjusted(-6, -6, 6, 6).contains(pos):
             return "btn"
+        if self.state == "approval" and self._anim and self._anim.state() == QVariantAnimation.Running:
+            return None  # No invisible permission targets while the island opens.
         for i, r in enumerate(self.opt_rects):
             if r.contains(pos):
                 return ("opt", i)
@@ -916,7 +946,9 @@ class Hud(QWidget):
         elif isinstance(hit, tuple):
             self._answer(self.options[hit[1]])
         elif hit == "link":
-            QDesktopServices.openUrl(QUrl(self._link_at(e.position())))
+            url = QUrl(self._link_at(e.position()))
+            if url.scheme() in ("https", "http"):
+                QDesktopServices.openUrl(url)
         elif self.pill.contains(e.position()):
             self.drag_off = e.globalPosition().toPoint() - self.frameGeometry().topLeft()
             self.drag_moved = False
@@ -936,7 +968,7 @@ class Hud(QWidget):
                 self.report_geometry()
             if self.cfg.get("remember_position", True):
                 try:
-                    config.update(hud={"position": [x, y]})
+                    config.update(hud={"position": [x + (self.pw - WI) // 2, y]})
                 except OSError:
                     pass
 
@@ -1019,12 +1051,67 @@ class Hud(QWidget):
             p.setBrush(white)
             p.drawRoundedRect(QRectF(c.x() - 4, c.y() - 4, 8, 8), 1.5, 1.5)
 
+    @staticmethod
+    def _outline(rect, radius):
+        shape = QPainterPath()
+        shape.addRoundedRect(rect, radius, radius)
+        return shape
+
+    def _badge(self, p, center, st, accent, t):
+        p.save()
+        glow = QRadialGradient(center, 42)
+        for pos, alpha in ((0, 46), (.5, 20), (1, 0)):
+            col = QColor(accent)
+            col.setAlpha(alpha)
+            glow.setColorAt(pos, col)
+        p.setPen(Qt.NoPen)
+        p.setBrush(glow)
+        p.drawEllipse(center, 42, 42)
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(accent, 2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        x, y = center.x(), center.y()
+        if self.face and st != "approval":
+            self._face(p, center, st)
+        elif st == "listening":
+            volume = self.level if time.monotonic() - self.level_t < .5 else 0
+            for i in range(-3, 4):
+                amp = .65 if self.calm else .58 + .42 * math.sin(t * 9 + i * 1.35)
+                h = 2 + (1 - abs(i) / 4) * (4 + volume * 12) * amp
+                p.drawLine(QPointF(x + i * 4, y - h), QPointF(x + i * 4, y + h))
+        elif st == "thinking":
+            for i in range(10):
+                angle = (0 if self.calm else t * 3.6) + i * math.pi / 5
+                col = QColor(accent)
+                col.setAlpha(44 + i * 23)
+                p.setPen(Qt.NoPen)
+                p.setBrush(col)
+                p.drawEllipse(QPointF(x + 11 * math.cos(angle), y + 11 * math.sin(angle)), 1.8, 1.8)
+        elif st == "approval":
+            path = QPainterPath(QPointF(x, y - 12))
+            path.lineTo(x + 10, y - 8)
+            path.cubicTo(x + 10, y + 5, x + 7, y + 8, x, y + 12)
+            path.cubicTo(x - 7, y + 8, x - 10, y + 5, x - 10, y - 8)
+            path.closeSubpath()
+            p.drawPath(path)
+            p.drawLine(QPointF(x, y - 5), QPointF(x, y))
+            p.drawPoint(QPointF(x, y + 4))
+        elif st == "done":
+            p.drawEllipse(center, 12, 12)
+            p.drawLine(QPointF(x - 5, y), QPointF(x - 1, y + 4))
+            p.drawLine(QPointF(x - 1, y + 4), QPointF(x + 6, y - 4))
+        elif st == "acting":
+            path = QPainterPath()
+            for i, (dx, dy) in enumerate([(-8, -11), (11, -2), (3, 1), (0, 10), (-8, -11)]):
+                (path.lineTo if i else path.moveTo)(x + dx, y + dy)
+            p.drawPath(path)
+        else:
+            self._glyph(p, center, st, t)
+        p.restore()
+
     def paintEvent(self, _):
         now = time.monotonic()
         t = now - self.t0
         st = self.state
-        if st == "confirm" and now >= self.conf_end:
-            st = self.state = "acting"
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.TextAntialiasing)
@@ -1037,29 +1124,59 @@ class Hud(QWidget):
                 p.setBrush(QColor(0, 0, 0, int(34 * (1 - i / M) ** 2)))
                 p.drawRoundedRect(pill.adjusted(-i, -i + 4, i, i + 4), rad + i, rad + i)
         p.setPen(Qt.NoPen)
-        p.setBrush(SURFACE)
+        dark = BG[0] < 128
+        accent = QColor(ACCENTS.get(st, "#BAFF64"))
+        if not dark:
+            accent = accent.darker(210)
+        surface = QLinearGradient(pill.topLeft(), pill.bottomRight())
+        surface.setColorAt(0, QColor("#1D2027" if dark else "#FFFFFF"))
+        surface.setColorAt(0.65, QColor("#0D0F14" if dark else "#FAFAFC"))
+        surface.setColorAt(1, QColor("#14161C" if dark else "#F4F5F8"))
+        p.setBrush(surface)
         p.drawRoundedRect(pill, rad, rad)
-        border = QColor(DANGER) if st == "confirm" else QColor(HAIR)
-        if st == "confirm":
-            border.setAlpha(140)
-        p.setPen(QPen(border, 1))
+        edge = QLinearGradient(pill.topLeft(), pill.bottomLeft())
+        edge.setColorAt(0, fg(64))
+        edge.setColorAt(1, fg(20))
+        p.setPen(QPen(edge, 1))
         p.setBrush(Qt.NoBrush)
-        p.drawRoundedRect(pill.adjusted(0.5, 0.5, -0.5, -0.5), rad, rad)
-        p.setPen(QPen(fg(14), 1))          # a hairline highlight on top
-        p.drawLine(QPointF(pill.left() + rad, pill.top() + 1.5), QPointF(pill.right() - rad, pill.top() + 1.5))
+        p.drawRoundedRect(pill.adjusted(.5, .5, -.5, -.5), rad, rad)
+        p.setClipPath(self._outline(pill, rad))
 
+        if self.idle:
+            self._glyph(p, QPointF(M + 21, M + HI / 2), "ready", t)
+            p.setPen(fg(232))
+            p.setFont(self.f_tag)
+            p.drawText(QRectF(M + 37, M, 75, HI), Qt.AlignVCenter, "ZADDY")
+            p.setBrush(accent)
+            p.setPen(Qt.NoPen)
+            p.drawEllipse(QPointF(M + WI - 20, M + HI / 2), 3.25, 3.25)
+            p.end()
+            return
+        if self.pw < 205:
+            p.end()
+            return
         cy = pill.top() + H / 2
-        if self.face:
-            self._face(p, QPointF(pill.left() + 22, cy), st)
-        else:
-            self._glyph(p, QPointF(pill.left() + 22, cy), st, t)
-        tx = pill.left() + 40
-        maxw = self.btn.left() - tx - 10
-
-        if self.expanded:                     # card: a small label in the header, the body below
+        center = QPointF(pill.left() + 34, cy)
+        self._badge(p, center, st, accent, t)
+        tx = pill.left() + 64
+        maxw = self.btn.left() - tx - 14
+        tag = ("New request" if self._prompting and st == "ask" else
+               "Acting" if st == "acting" else LABELS[st])
+        p.setFont(self.f_tag)
+        p.setPen(accent)
+        p.drawText(QRectF(tx, pill.top() + (0 if self.expanded else 11), maxw, H if self.expanded else 17),
+                   Qt.AlignVCenter | Qt.AlignLeft, tag.upper())
+        if self.jobs and not self.expanded and self.pw >= W - 2:
+            label = f"{len(self.jobs)} active"
             p.setFont(self.f_label)
-            p.setPen(TEXT_2)
-            p.drawText(QRectF(tx, pill.top(), maxw, H), Qt.AlignVCenter | Qt.AlignLeft, ("New request" if st == "ask" and self._prompting else LABELS[st]).upper())
+            p.setPen(fg(162))
+            p.drawText(QRectF(tx, pill.top() + 11, maxw, 17), Qt.AlignVCenter | Qt.AlignRight, label)
+            x = tx + maxw - QFontMetrics(self.f_label).horizontalAdvance(label) - 9
+            p.setPen(Qt.NoPen)
+            for i in range(min(4, len(self.jobs))):
+                p.setBrush(accent if i == 0 else fg(110))
+                p.drawEllipse(QPointF(x - 7 * i, pill.top() + 20), 2, 2)
+        if self.expanded:
             if not self._anim or self._anim.state() != QVariantAnimation.Running:
                 top = self.max_scroll()
                 self.scroll_y = min(self.scroll_y, top)
@@ -1101,6 +1218,14 @@ class Hud(QWidget):
                 p.setFont(self.f_chip)
                 for i, (o, rr) in enumerate(zip(self.options, self.opt_rects)):
                     hov = self.hover == ("opt", i)
+                    if st == "approval":
+                        o = "Approve once" if i == 1 else "Deny"
+                        p.setPen(Qt.NoPen)
+                        p.setBrush(accent.lighter(112) if hov and i else accent if i else fg(40 if hov else 22))
+                        p.drawRoundedRect(rr, 18, 18)
+                        p.setPen(bg() if i else TEXT)
+                        p.drawText(rr, Qt.AlignCenter, o)
+                        continue
                     p.setPen(QPen(fg(255 if hov else 70), 1))
                     p.setBrush(fg() if hov else fg(10))
                     p.drawRoundedRect(rr.adjusted(0.5, 0.5, -0.5, -0.5), 15, 15)
@@ -1110,31 +1235,21 @@ class Hud(QWidget):
         else:
             fm = QFontMetrics(self.f_text)
             p.setFont(self.f_text)
-            if st == "confirm":
-                suffix = "  Esc cancels"
-                sw = fm.horizontalAdvance(suffix)
-                shown = fm.elidedText(self.text or "Confirm", Qt.ElideRight, int(maxw - sw))
-                p.setPen(TEXT)
-                p.drawText(QRectF(tx, pill.top(), maxw, H), Qt.AlignVCenter | Qt.AlignLeft, shown)
-                p.setPen(QColor(DANGER).lighter(130))
-                p.drawText(QRectF(tx + fm.horizontalAdvance(shown), pill.top(), sw, H),
-                           Qt.AlignVCenter | Qt.AlignLeft, suffix)
-                frac = max(0.0, self.conf_end - now) / max(0.01, self.conf_len)
-                p.setPen(Qt.NoPen)
-                p.setBrush(QColor(DANGER))
-                p.drawRoundedRect(QRectF(pill.left() + R, pill.bottom() - 3, (self.pw - 2 * R) * frac, 1.5), 0.75, 0.75)
-            elif not self.idle and self.pw >= W - 1:
-                text = self.text or LABELS[st]
-                p.setPen(TEXT if self.text else TEXT_2)
-                p.drawText(QRectF(tx, pill.top(), maxw, H), Qt.AlignVCenter | Qt.AlignLeft,
-                           fm.elidedText(text, Qt.ElideRight, int(maxw)))
+            subline = self.text or {
+                "listening": "Go ahead, homie.",
+                "thinking": "Checking what’s on screen",
+                "acting": "Working on your request",
+            }.get(st, LABELS[st])
+            p.setPen(fg(236))
+            p.drawText(QRectF(tx, pill.top() + 29, maxw, 24), Qt.AlignVCenter | Qt.AlignLeft,
+                       fm.elidedText(subline, Qt.ElideRight, max(0, int(maxw))))
             if self.progress is not None and st != "confirm" and self.pw >= W - 1:
                 x0, x1 = pill.left() + R, pill.left() + self.pw - R
                 y = pill.bottom() - 4
                 p.setPen(Qt.NoPen)
                 p.setBrush(fg(40))
                 p.drawRoundedRect(QRectF(x0, y, x1 - x0, 2), 1, 1)
-                p.setBrush(fg(220))
+                p.setBrush(accent)
                 if self.progress >= 0:
                     p.drawRoundedRect(QRectF(x0, y, (x1 - x0) * self.progress, 2), 1, 1)
                 else:                         # busy: a segment sliding along (still when motion is reduced)
@@ -1293,8 +1408,8 @@ def main():  # pragma: no cover - GUI
                   (3.0, {"op": "state", "state": "acting", "text": "Clicking ‘Search’"}),
                   (3.1, {"op": "ring", "x": 500, "y": 300}),
                   (4.4, {"op": "ask", "text": "Which one should I **star**?", "options": ["yazi", "xplr", "nnn"]}),
-                  (7.0, {"op": "confirm", "text": "Send the message to Dana?", "seconds": 3}),
-                  (10.5, {"op": "state", "state": "done", "text": "Sent.\n\n- **To:** Dana\n- **Text:** Meeting moved to 3pm"})]
+                  (7.0, {"op": "approval", "text": "Create a local event for Friday?",
+                         "options": ["Deny", "Approve demo"]})]
         for delay, cmd in script:
             QTimer.singleShot(int(delay * 1000), lambda c=cmd: hud.handle(c))
         QTimer.singleShot(14000, app.quit)

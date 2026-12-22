@@ -573,7 +573,7 @@ class RunPage(QWidget):
         lay.addWidget(title)
         self.prompt = QPlainTextEdit()
         self.prompt.setObjectName("prompt")
-        self.prompt.setPlaceholderText("Try “Open Notepad and type Hello, world!”")
+        self.prompt.setPlaceholderText("Try “Open Notepad and type exactly once: Hello!” or /skills")
         self.prompt.setAccessibleName("Request")
         self.prompt.setFixedHeight(96)
         title.setBuddy(self.prompt)
@@ -738,7 +738,7 @@ class RunPage(QWidget):
         self.proc.write((text + "\n").encode("utf-8"))
         self._append(("Answer: " if self.waiting else "› ") + text)
         self.prompt.clear()
-        self._set_running(True, "Working… The pill shows what it's doing.")
+        self._set_running(True, "Working… See Dynamic Island for progress.")
 
     def stop(self):
         if self.proc and self.proc.state() != QProcess.NotRunning:
@@ -782,7 +782,7 @@ class RunPage(QWidget):
             if line.startswith("🗣"):
                 said = line.split("you:", 1)[-1].split("   (", 1)[0].strip()
                 self._append("› " + said + "  (spoken)")
-                self._set_running(True, "Working… The pill shows what it's doing.")
+                self._set_running(True, "Working… See Dynamic Island for progress.")
                 continue
             if line.startswith("▸ "):
                 line = "   " + _describe_action(line[2:])
@@ -791,6 +791,8 @@ class RunPage(QWidget):
                 self._set_running(False, "Done.")
             elif line.startswith("■"):
                 self._set_running(False, "Stopped.")
+            elif line.startswith("▶ resumed"):
+                self._set_running(True, "Resuming…")
             elif line.startswith("❓"):
                 self._set_running(True, "Waiting for your answer: type it above, or click an option on the pill.",
                                   waiting=True)
@@ -1170,11 +1172,11 @@ class SettingsPage(QWidget):
         th.changed.connect(lambda key: (self.set(theme=key), apply_theme(key)))
         add(setting_row("Theme", "Light, dark, or follow your desktop.", th))
 
-        section("The pill")
+        section("Dynamic Island")
         hud = self.cfg.get("hud", {})
-        ov = Toggle(bool(self.cfg.get("overlay", True)), "Show the pill")
+        ov = Toggle(bool(self.cfg.get("overlay", True)), "Show Dynamic Island")
         ov.toggled.connect(lambda on: self.set(overlay=on))
-        add(setting_row("Show the pill", "The small status bar on screen, with a Stop button.", ov))
+        add(setting_row("Show Dynamic Island", "Top-centre by default. Drag when active. Ctrl+Alt+H hides or shows it.", ov))
         fc = Toggle(bool(hud.get("face")), "Face")
         add(setting_row("Face", "A tiny face instead of the status symbol. It blinks, looks towards the "
                                 "pointer, reacts to what's being said, and moves its mouth when it talks.", fc))
@@ -1200,7 +1202,7 @@ class SettingsPage(QWidget):
         rm = Toggle(bool(hud.get("reduce_motion")), "Reduce motion")
         rm.toggled.connect(lambda on: self.set(hud={"reduce_motion": on}))
         add(setting_row("Reduce motion", "No pulsing or spinning on the pill, and switches in this app snap instead of sliding.", rm))
-        section("The pill", advanced=True)
+        section("Dynamic Island", advanced=True)
         fl = Toggle(bool(hud.get("follow_cursor")), "Follow the cursor")
         fl.toggled.connect(lambda on: self.set(hud={"follow_cursor": on}))
         add(setting_row("Follow the cursor", "The pill stays next to the mouse pointer wherever it goes, so it's "

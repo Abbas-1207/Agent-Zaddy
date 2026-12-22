@@ -225,9 +225,9 @@ class Client:
                         yield delta
                 return
 
-    def complete(self, messages, max_tokens: int = 300) -> str:
+    def complete(self, messages, max_tokens: int = 300, *, should_abort=lambda: False) -> str:
         if self.provider == "ollama":
-            return "".join(self._ollama(messages, max_tokens, lambda: False)).strip()
+            return "".join(self._ollama(messages, max_tokens, should_abort)).strip()
         r = self.http.post(f"{self.base}/chat/completions", headers=self._headers(),
                            json=self._body(messages, False, max_tokens))
         if r.status_code != 200:

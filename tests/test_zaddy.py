@@ -93,6 +93,7 @@ def test_explicit_consent_only():
 
 
 def harness(monkeypatch, turns, answer="", max_steps=4):
+    monkeypatch.setattr(focus, "windows", lambda: False)
     monkeypatch.setattr(focus, "foreground", lambda: NOTE)
     monkeypatch.setattr(focus, "editor_state", lambda _: None)
     x = Mock(user_activity_t=0, stopped=StopSignal(), paused=threading.Event(), typed_count=0)
@@ -262,7 +263,7 @@ def test_launch_waits_for_focus_and_never_types_in_shell(monkeypatch, tmp_path):
     windows = iter([SHELL, NOTE])
     monkeypatch.setattr(focus, "foreground", lambda: next(windows))
     assert "verified focus" in focus.launch("notepad", "Open Notepad", StopSignal())
-    popen.assert_called_once_with([str(fake)])
+    popen.assert_called_once_with([str(fake)], shell=False)
     for bad in ["powershell", "cmd", "chrome"]:
         with pytest.raises(UnsafeInput):
             focus.launch(bad, "Open Notepad", StopSignal())
@@ -276,3 +277,207 @@ def test_repeated_key_aliases_and_wait():
     ledger.observe({"a": "wait", "s": 1})
     with pytest.raises(UnsafeInput):
         ledger.observe({"a": "wait", "s": 1})
+
+
+def native_session(monkeypatch, request, initial="", readback=True):
+    ag = harness(monkeypatch, [])
+    monkeypatch.setattr(focus, "windows", lambda: True)
+    events = []
+    contents = [initial]
+    def launch(app, goal, stopped):
+        events.append(("launch", app))
+        return NOTE
+    def write(a):
+        events.append(("typed", a["text"]))
+        if readback:
+            contents[0] += a["text"]
+        return "ok"
+    monkeypatch.setattr(focus, "start_verified", launch)
+    monkeypatch.setattr(focus, "foreground", lambda: NOTE if events else SHELL)
+    monkeypatch.setattr(focus, "editor_state", lambda _: (contents[0], len(contents[0]), len(contents[0])))
+    ag.x.run.side_effect = write
+    return ag, events
+
+
+def test_powershell_start_launches_then_types_once(monkeypatch):
+    request = "Open Notepad and type exactly once: Hello, दोस्त!"
+    ag, events = native_session(monkeypatch, request)
+    result = ag.run_task(request)
+    assert result.done and result.actions == 2
+    assert events == [("launch", "notepad"), ("typed", "Hello, दोस्त!")]
+    ag.c.stream_text.assert_not_called()
+    ag.c.complete.assert_not_called()
+
+
+@pytest.mark.parametrize("initial,passed", [("Hello", True), ("my original notes", False)])
+def test_no_duplicate_or_overwriting_restored_document(monkeypatch, initial, passed):
+    request = "Open Notepad and type exactly once: Hello"
+    ag, events = native_session(monkeypatch, request, initial)
+    assert ag.run_task(request).done is passed
+    assert events == [("launch", "notepad")]
+
+
+def test_changed_focus_after_launch_does_not_write(monkeypatch):
+    request = "Open Notepad and type exactly once: Hello"
+    ag, events = native_session(monkeypatch, request)
+    monkeypatch.setattr(focus, "foreground", lambda: SHELL)
+    assert not ag.run_task(request).done
+    assert events == [("launch", "notepad")]
+
+
+def test_failed_launch_never_falls_back_to_model(monkeypatch):
+    request = "Open Chrome and search"
+    ag, _ = native_session(monkeypatch, request)
+    monkeypatch.setattr(focus, "start_verified", Mock(side_effect=UnsafeInput("Cannot find chrome")))
+    result = ag.run_task(request)
+    assert not result.done and "Cannot find chrome" in result.summary
+    ag.x.run.assert_not_called()
+    ag.c.stream_text.assert_not_called()
+
+
+@pytest.mark.parametrize("request_text,app", [
+    ("Notepad open karo", "notepad"), ("Bhai, Chrome kholo", "chrome"),
+    ("Open Microsoft Edge", "msedge"), ("Open OneNote", "onenote"),
+    ("Notepad open pannu", "notepad"), ("افتح Chrome", "chrome"),
+    ("Abre Chrome", "chrome"), ("Don't open Notepad", None),
+    ("Describe how to open Chrome", None), ("Start powershell", None)])
+def test_launch_intent(request_text, app):
+    assert focus.launch_request(request_text) == app
+
+
+@pytest.mark.parametrize("suffix", ["", ".", ":"])
+def test_missing_sentence_opens_but_never_invents_text(monkeypatch, suffix):
+    request = "Open Notepad and type exactly once" + suffix
+    ag, events = native_session(monkeypatch, request)
+    st = ag.run_task(request)
+    assert not st.done and "Specify the sentence" in st.summary
+    assert events == [("launch", "notepad")] and not ag.c.stream_text.called
+
+
+def test_resume_after_launch_timeout_needs_focus_and_never_relaunches(monkeypatch):
+    request = "Open Notepad and type exactly once: Hello"
+    ag, events = native_session(monkeypatch, request)
+    launch = Mock(side_effect=UnsafeInput("Timed out"))
+    monkeypatch.setattr(focus, "start_verified", launch)
+    assert not ag.run_task(request).done
+    ag.inbox.put(("text", "/resume", time.monotonic()))
+    st = ag.run_task()
+    assert not st.done and "Resume held" in st.summary and not ag.c.stream_text.called
+    monkeypatch.setattr(focus, "foreground", lambda: NOTE)
+    ag.inbox.put(("text", "/resume", time.monotonic()))
+    assert ag.run_task().done
+    assert launch.call_count == 1 and events == [("typed", "Hello")]
+
+
+def test_chrome_standard_path_delayed_focus_and_missing_exe(monkeypatch, tmp_path):
+    monkeypatch.setattr(focus, "windows", lambda: True)
+    for name in focus.PROGRAMS:
+        monkeypatch.setenv(name, str(tmp_path))
+    popen = Mock()
+    monkeypatch.setattr(focus.subprocess, "Popen", popen)
+    with pytest.raises(UnsafeInput, match="Cannot find chrome"):
+        focus.start_verified("chrome", "Open Chrome", StopSignal())
+    path = tmp_path / "Google/Chrome/Application/chrome.exe"
+    path.parent.mkdir(parents=True)
+    path.touch()
+    chrome = Focus(21, 22, 23, "chrome", "New tab", "Chrome_WidgetWin_1")
+    windows = iter([SHELL, Focus(21, 0, 23, "chrome", "No control"), chrome])
+    monkeypatch.setattr(focus, "foreground", lambda: next(windows))
+    assert focus.start_verified("chrome", "Open Chrome and search", StopSignal()) == chrome
+    popen.assert_called_once_with([str(path)], shell=False)
+    monkeypatch.setattr(focus, "foreground", lambda: SHELL)
+    with pytest.raises(UnsafeInput, match="No input sent"):
+        focus.start_verified("chrome", "Open Chrome", StopSignal(), .055)
+    stop = StopSignal()
+    stop.set()
+    with pytest.raises(UnsafeInput, match="Stopped"):
+        focus.start_verified("chrome", "Open Chrome", stop)
+    assert popen.call_count == 2
+
+
+@pytest.mark.parametrize("request_text", ["Type PowerShell", "Type 'open terminal' in Notepad",
+                                          "Open Notepad and type exactly once: open terminal"])
+def test_terminal_name_in_content_is_not_permission(request_text):
+    with pytest.raises(UnsafeInput):
+        focus.check_target(SHELL, request_text, {"a": "type", "text": "PowerShell"})
+
+
+def test_island_flags_animation_and_buttons(monkeypatch):
+    import os
+    pytest.importorskip("PySide6")
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication
+    from PySide6.QtTest import QTest
+    from ultradive import overlay_qt as ui, hotkeys
+
+    app = QApplication.instance() or QApplication([])
+    events = []
+    monkeypatch.setattr(ui, "_out", events.append)
+    hud = ui.Hud(True, settings={"remember_position": False})
+    hud.show()
+    try:
+        assert hud.frame_timer.interval() == 16 and hud.frame_timer.timerType() == Qt.PreciseTimer
+        assert hud.windowFlags() & Qt.WindowStaysOnTopHint
+        assert hud.idle and hud.windowFlags() & Qt.WindowTransparentForInput
+        screen = app.primaryScreen().availableGeometry()
+        assert abs(hud.geometry().center().x() - screen.center().x()) <= 1
+        assert hud.y() + ui.M == screen.top() + 12
+        hud.handle({"op": "state", "state": "listening"})
+        assert not hud.windowFlags() & Qt.WindowTransparentForInput
+        QTest.qWait(340)
+        assert hud.pw == ui.W
+        hud.handle({"op": "jobs", "names": ["Coder", "Checker"]})
+        assert hud.jobs == ["Coder", "Checker"]
+        hud.handle({"op": "approval", "text": "Allow?", "options": ["Deny", "Approve 123"]})
+        assert hud._hit(hud.opt_rects[1].center()) is None
+        QTest.qWait(340)
+        assert hud.expanded and not hud.edit.isVisible() and len(hud.opt_rects) == 2
+        assert not any(e.startswith("answer ") for e in events)
+        QTest.mouseClick(hud, Qt.LeftButton, Qt.NoModifier, hud.opt_rects[1].center().toPoint())
+        assert 'answer "Approve 123"' in events
+        hud.handle({"op": "state", "state": "ready"})
+        QTest.qWait(320)
+        assert hud.windowFlags() & Qt.WindowTransparentForInput and hud.pw == ui.WI
+        assert hotkeys.DEFAULTS["pill"] == "Ctrl+Alt+H"
+        hud.handle({"op": "toggle"})
+        assert not hud.isVisible()
+        hud.handle({"op": "toggle"})
+        assert hud.isVisible()
+    finally:
+        hud.close()
+
+
+def test_chrome_foreground_change_blocks_model_typing(monkeypatch):
+    a = harness(monkeypatch, [dict(TYPE, app="chrome")])
+    chrome = Focus(100, 101, 102, "chrome", "New tab", "Chrome_WidgetWin_1")
+    other = Focus(110, 111, 102, "chrome", "Old tab", "Chrome_WidgetWin_1")
+    monkeypatch.setattr(focus, "windows", lambda: True)
+    monkeypatch.setattr(focus, "start_verified", Mock(return_value=chrome))
+    monkeypatch.setattr(focus, "foreground", Mock(side_effect=[chrome, other]))
+    result = a.run_task("Open Chrome and type Hi")
+    assert not result.done and "lost focus" in result.summary
+    a.x.run.assert_not_called()
+
+
+def test_native_stop_and_resume_with_launched_editor(monkeypatch):
+    task = "Open Notepad and type exactly once: Hello"
+    a, events = native_session(monkeypatch, task)
+    parts = []
+    def write(action):
+        if not parts:
+            parts.append("He")
+            a.x.typed_count = 2
+            a.x.stopped.set()
+            raise Stopped()
+        parts.append(action["text"])
+        return "ok"
+    def contents(_):
+        value = "".join(parts)
+        return value, len(value), len(value)
+    a.x.run.side_effect = write
+    monkeypatch.setattr(focus, "editor_state", contents)
+    assert not a.run_task(task).done
+    a.inbox.put(("text", "/resume", time.monotonic()))
+    assert a.run_task().done and parts == ["He", "llo"]
+    assert events == [("launch", "notepad")] and not a.c.stream_text.called

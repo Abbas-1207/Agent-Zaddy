@@ -14,10 +14,27 @@ def literal(goal):
     if len(goal) != 1:
         return None
     match = re.fullmatch(
-        r"(?:open |launch )?notepad(?: and|,)? type exactly once: ([^\n]+)", goal[0], re.I)
-    if not match or re.search(r"\b(?:then|afterwards|next)\b", match[1], re.I):
+        r"(?:please\s+)?(?:(?:open|launch|start)\s+)?(?:windows\s+)?notepad(?:\.exe)?"
+        r"\s*(?:,?\s*(?:and|then|,)\s*)?(?:type|write)\b([^\r\n]*)", goal[0].strip(), re.I)
+    if not match:
         return None
-    return match[1]
+    tail = match[1].strip()
+    qualifier = re.match(r"(exactly once|once|exactly)\b", tail, re.I)
+    if qualifier:
+        tail = tail[qualifier.end():].strip()
+    colon = tail.startswith(":")
+    if colon:
+        tail = tail[1:].strip()
+    if not tail or tail == ".":
+        return None
+    quoted = re.fullmatch(r'(?:"(.*)"|“(.*)”|\'(.*)\')(?:\s+(?:exactly )?once)?\.?', tail, re.I)
+    if quoted:
+        return next((s for s in quoted.groups() if s), None)
+    if colon:
+        return tail
+    if re.search(r"\b(?:then|afterwards|and (?:open|launch|save|send|close))\b", tail, re.I):
+        return None
+    return tail if qualifier and qualifier[1].casefold() == "exactly once" else None
 
 
 def validate_literal(goal, text):
@@ -43,6 +60,8 @@ def signature(a):
 @dataclass
 class Ledger:
     actions: list = field(default_factory=list)
+    launched: focus.Focus | None = None
+    prepared: bool = False
     last: tuple | None = None
     typed: set = field(default_factory=set)
     partial: tuple | None = None

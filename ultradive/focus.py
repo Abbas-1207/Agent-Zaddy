@@ -4,6 +4,9 @@ from __future__ import annotations
 import ctypes as ct
 import re
 import sys
+import time
+import os
+import subprocess
 from dataclasses import dataclass
 from pathlib import PureWindowsPath
 
@@ -42,7 +45,8 @@ APPS = {"notepad", "onenote", "chrome", "msedge", "firefox", "brave", "wordpad",
         "winword", "excel", "outlook", "code", "explorer"}
 LAUNCHERS = {"startmenuexperiencehost", "searchhost", "searchapp", "searchui"}
 TERMINAL_REQUEST = re.compile(
-    r"\b(?:open|launch|use|run|execute|type|enter|paste|write)\b.{0,48}?"
+    r"^(?:(?:please|can you|could you|hey zaddy|zaddy|bro|bhai)[, ]+)*(?:(?:open|launch|use|run|execute)\s+(?:a |the )?|"
+    r"(?:type|enter|paste|write|run|execute)\b.{0,64}?\s(?:in|into|using|on)\s+(?:a |the )?)"
     r"\b(?:powershell|pwsh|cmd|command prompt|terminal|bash)\b", re.I)
 
 
@@ -78,10 +82,19 @@ def foreground() -> Focus | None:
     title, widget = ct.create_unicode_buffer(512), ct.create_unicode_buffer(128)
     u.GetWindowTextW(hwnd, title, len(title))
     u.GetClassNameW(w.HWND(info.focus), widget, len(widget))
+    control_pid = w.DWORD()
+    if not u.GetWindowThreadProcessId(w.HWND(info.focus), ct.byref(control_pid)) or control_pid.value != pid.value:
+        raise UnsafeInput("Cannot verify the focused control belongs to the foreground process.")
     if u.GetForegroundWindow() != hwnd.value:
         raise UnsafeInput("Focus changed during verification.")
-    return Focus(hwnd.value, info.focus, pid.value, PureWindowsPath(path.value).stem.casefold(),
-                 title.value, widget.value)
+    app = PureWindowsPath(path.value).stem.casefold()
+    if app == "notepad":
+        # A Find or Save dialog may have an Edit control owned by the same process.
+        top_class = ct.create_unicode_buffer(128)
+        u.GetClassNameW(hwnd, top_class, len(top_class))
+        if top_class.value.casefold() == "#32770":
+            raise UnsafeInput("A Notepad dialog has focus. Return to the editor.")
+    return Focus(hwnd.value, info.focus, pid.value, app, title.value, widget.value)
 
 
 def check_target(f: Focus, goal: str, action: dict):
@@ -89,15 +102,19 @@ def check_target(f: Focus, goal: str, action: dict):
     goal = goal.casefold()
     requested = {ALIASES.get(n, n) for n in APPS | ALIASES.keys()
                  if re.search(r"(?<![\w])" + re.escape(n) + r"(?![\w])", goal)}
+    launch = launch_request(goal)
+    if launch:
+        requested.add(launch)
     declared = str(action.get("app", "")).casefold().strip().removesuffix(".exe")
     declared = ALIASES.get(declared, declared)
     if f.terminal:
-        match = TERMINAL_REQUEST.search(goal)
+        command = re.sub(r""""[^"]*"|“[^”]*”|'[^']*'""", "literal", goal.strip())
+        match = TERMINAL_REQUEST.match(command)
         if declared and declared not in TERMINALS and declared != "terminal":
             raise UnsafeInput("Requested app is not a terminal.")
-        if not match or re.search(r"\b(?:never|avoid|don't|do not|without)\b", goal[:match.end()]):
+        if requested or not match or re.search(r"\b(?:never|avoid|don't|do not|without|not)\b", command[:match.end()]):
             raise UnsafeInput("Terminal input was not explicitly requested.")
-        if requested and f.app not in TERMINALS:
+        if f.app not in TERMINALS:
             raise UnsafeInput("Cannot distinguish a terminal from the requested editor.")
         return
     if f.app in LAUNCHERS:
@@ -132,40 +149,101 @@ def editor_state(f: Focus | None):
     for msg, a, b in [(0x000D, len(text), text), (0x00B0, ct.byref(start), ct.byref(end))]:
         if not send(w.HWND(f.control), msg, a, b, 2, 100, ct.byref(result)):
             return None
-    if len(text.value) >= len(text) - 1 or end.value > len(text.value):
+    # Windows edit offsets count UTF-16 code units, Python strings count code points.
+    value = text.value
+    if len(value) >= len(text) - 1:
         return None
-    return text.value, start.value, end.value
+    raw = value.encode("utf-16-le")
+    if start.value > end.value or end.value * 2 > len(raw):
+        return None
+    try:
+        return (value, len(raw[:2 * start.value].decode("utf-16-le")),
+                len(raw[:2 * end.value].decode("utf-16-le")))
+    except UnicodeError:
+        return None
 
 
-def launch(app, goal, stopped):
-    """Open only named, installed Windows apps without typing into Start or a shell."""
-    import os
-    import subprocess
-    import time
+# Executable names and arguments never come from model output.
+PROGRAMS = ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA")
+OFFICE = "Microsoft Office/root/Office16/"
+PROGRAM_PATHS = {
+    "notepad": (("SystemRoot",), "System32/notepad.exe"),
+    "chrome": (PROGRAMS, "Google/Chrome/Application/chrome.exe"),
+    "msedge": (PROGRAMS, "Microsoft/Edge/Application/msedge.exe"),
+    "firefox": (PROGRAMS, "Mozilla Firefox/firefox.exe"),
+    "brave": (PROGRAMS, "BraveSoftware/Brave-Browser/Application/brave.exe"),
+    "winword": (PROGRAMS[:2], OFFICE + "WINWORD.EXE"),
+    "excel": (PROGRAMS[:2], OFFICE + "EXCEL.EXE"),
+    "onenote": (PROGRAMS[:2], OFFICE + "ONENOTE.EXE"),
+    "mspaint": (("SystemRoot",), "System32/mspaint.exe"),
+    "explorer": (("SystemRoot",), "explorer.exe"),
+}
+ALIASES.update({"paint": "mspaint", "microsoft word": "winword", "microsoft excel": "excel",
+                "one note": "onenote", "windows notepad": "notepad", "google chrome": "chrome"})
+APPS.update(PROGRAM_PATHS)
+_NAMES = "|".join(map(re.escape, sorted(PROGRAM_PATHS.keys() | ALIASES.keys(), key=len, reverse=True)))
+_OPEN = r"(?:open|launch|start|kholo|khol|abre|abrir|ouvrir|öffne|apri|افتح|खोलो|திற|打开)"
+_PREFIX = r"^(?:(?:please|can you|could you|hey zaddy|zaddy|bro|bhai|yaar|mach[aã]n|por favor)[, ]+)*"
+_REQUEST = re.compile(_PREFIX + rf"(?:{_OPEN}\s*(?:the )?(?P<pre>{_NAMES})|"
+                      rf"(?P<post>{_NAMES})\s+(?:open (?:pannu|karo)|kholo|khol|खोलो|திற))(?:\.exe)?(?=$|[\s,.:!?])", re.I)
+
+
+def windows():
+    return sys.platform == "win32"
+
+
+def launch_request(goal):
+    """Only a leading user command can select a process, never quoted text or a screen label."""
+    m = _REQUEST.match(goal.strip())
+    if not m:
+        return None
+    name = (m["pre"] or m["post"]).casefold()
+    app = ALIASES.get(name, name)
+    return app if app in PROGRAM_PATHS else None
+
+
+def launch_only(goal):
+    match = _REQUEST.match(goal.strip())
+    return bool(match and not goal.strip()[match.end():].strip(" .!?"))
+
+
+def ready(dest, app):
+    return bool(dest and dest.app == app and dest.hwnd and dest.pid and dest.control
+                and not dest.terminal and (app != "notepad" or "edit" in dest.widget.lower()))
+
+
+def start_verified(app, goal, stopped, timeout=10):
     from pathlib import Path
-    if sys.platform != "win32" or app not in ("notepad", "chrome") or not re.search(
-            r"\b" + app + r"\b", goal, re.I):
-        raise UnsafeInput("Only an explicitly requested Notepad or Chrome launch is available.")
-    if app == "notepad":
-        paths = [Path(os.environ["SystemRoot"]) / "System32" / "notepad.exe"]
-    else:
-        paths = [Path(os.environ[key]) / "Google/Chrome/Application/chrome.exe"
-                 for key in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA") if key in os.environ]
-    exe = next((path for path in paths if path.is_file()), None)
+    if not windows() or app not in PROGRAM_PATHS or launch_request(goal) != app:
+        raise UnsafeInput(f"Explicitly request a supported Windows app before launching {app}.")
+    roots, relative = PROGRAM_PATHS[app]
+    paths = [Path(os.environ[key]) / relative for key in roots if os.environ.get(key)]
+    exe = next((path for path in paths if path.is_absolute() and path.is_file()), None)
     if not exe:
-        raise UnsafeInput(f"Cannot find {app} in its standard Windows install location.")
+        raise UnsafeInput(f"Cannot find {app} in its standard Windows locations ({relative}). No input sent.")
     if stopped.is_set():
         raise UnsafeInput("Stopped before launch.")
     try:
-        subprocess.Popen([str(exe)])
+        subprocess.Popen([str(exe)], shell=False)
     except OSError as exc:
-        raise UnsafeInput(f"Cannot launch {app}: {exc}") from exc
-    deadline = time.monotonic() + 8
+        raise UnsafeInput(f"Windows could not launch {app}: {exc}. No input sent.") from exc
+    deadline = time.monotonic() + timeout
+    last = "no focused control"
     while time.monotonic() < deadline and not stopped.wait(0.05):
         try:
             dest = foreground()
-            if dest and dest.app == app and (app != "notepad" or "edit" in dest.widget.lower()):
-                return f"Opened {app} and verified focus"
-        except UnsafeInput:
-            continue  # a splash screen may not have a focus control yet
-    raise UnsafeInput(f"Launch attempted. Did not verify focus in {app}.")
+            if ready(dest, app):
+                return dest
+            if dest:
+                last = f"{dest.app} ({dest.widget or 'no suitable control'})"
+        except UnsafeInput as exc:
+            last = str(exc)
+    if stopped.is_set():
+        raise UnsafeInput(f"Stopped while opening {app}. No input sent.")
+    raise UnsafeInput(f"Opened {app} but could not verify focus within {timeout:g}s. "
+                      f"Last focus: {last}. No input sent. Focus the intended editor and resume.")
+
+
+def launch(app, goal, stopped):
+    dest = start_verified(app, goal, stopped)
+    return f"Opened {dest.app} and verified focus"

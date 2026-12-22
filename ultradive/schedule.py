@@ -85,12 +85,12 @@ def remove(item_id: str):
     save([i for i in load() if i.get("id") != item_id])
 
 
-def due(now: float | None = None) -> list[dict]:
+def due(now: float | None = None, *, limit: int | None = None) -> list[dict]:
     """Pop the items that are due: one-offs are removed, repeating ones move to their next time."""
     now = now or time.time()
     items, fired, keep = load(), [], []
     for i in items:
-        if i["next"] <= now:
+        if i["next"] <= now and (limit is None or len(fired) < limit):
             fired.append(i)
             if i.get("every"):
                 n = i["next"]
