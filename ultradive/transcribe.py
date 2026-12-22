@@ -1,6 +1,6 @@
 """Speech-to-text: live captions while you talk, and a final transcript per utterance.
 
-Skydive shows what it heard and keeps a transcript of what was said. UltraDive does
+Skydive shows what it heard and keeps a transcript of what was said. AGENT ZADDY does
 the same with open-source speech recognition running locally:
 
   LocalWhisper   faster-whisper (CTranslate2 Whisper), CPU int8 by default. Audio never
@@ -40,7 +40,7 @@ class LocalWhisper:
         from faster_whisper import WhisperModel
         self.model_name = model
         self.language = language
-        self.hotwords = None                 # (a "Hey Sky" hotword made Whisper leave the phrase out: unused)
+        self.hotwords = None                 # (a "Hey Zaddy" hotword made Whisper leave the phrase out: unused)
         self.m = WhisperModel(model, device=device, compute_type=compute_type, cpu_threads=threads)
         self.cm = self.m
         if caption_model and caption_model != model:
@@ -100,14 +100,10 @@ def make_transcriber(kind: str = "auto", whisper_model: str = "base", language: 
 
 
 class WakeGate:
-    """"Hey Sky": only speech that starts with the wake phrase reaches the agent.
+    """Accept a direct command or arm one follow-up after a standalone greeting."""
 
-    "Hey Sky, open my email" sends "open my email". "Hey Sky" on its own arms it: whatever you say in
-    the next few seconds is sent as it is. Whisper writes the phrase in many ways ("Hey, Sky.",
-    "Hey Skye", "Hi sky"), so the match is loose about spelling and punctuation."""
-
-    PHRASE = re.compile(r"^\W*(?:hey|hay|hi|high|hiya|okay|ok|a)[\s,.!-]*"
-                        r"(?:sky|skye|skies|ski|skai|skite|skate|skype|skydive|open ?skydive)(?:'s)?\b[\s,.!?:;-]*", re.I)
+    PHRASE = re.compile(r"^\W*(?:hey|hay|hi)[\s,.!-]+(?:zaddy|zadi|zaddie)\b[\s,.!?:;-]*", re.I)
+    GREETING = "Yo, homie! I'm here. What's up?"
     ARMED_S = 8.0
 
     def __init__(self):
@@ -128,7 +124,7 @@ class WakeGate:
             if rest and rest.strip(" .!?,") :
                 self.armed_until = 0.0
                 return rest[0].upper() + rest[1:]
-            self.armed_until = time.monotonic() + self.ARMED_S      # "Hey Sky" … then the request
+            self.armed_until = time.monotonic() + self.ARMED_S      # "Hey Zaddy" … then the request
             return None
         if self.armed():
             self.armed_until = 0.0
@@ -140,14 +136,16 @@ class VoicePipeline:
     """Runs in its own thread: partial captions while speaking, final text into the agent inbox."""
 
     def __init__(self, transcriber, inbox: queue.Queue, on_partial=None, on_final=None,
-                 partial_every: float = 0.7, log=print, gate: WakeGate | None = None, on_ignored=None):
+                 partial_every: float = 0.7, log=print, gate: WakeGate | None = None, on_ignored=None, on_stop=None):
         self.t = transcriber
         self.inbox = inbox
+        self.on_stop = on_stop
+        self.cancelled_at = 0.0
         self.on_partial = on_partial or (lambda text: None)
         self.on_final = on_final or (lambda text, latency: None)
         self.partial_every = partial_every
         self.log = log
-        self.gate = gate                     # "Hey Sky" wake word, or None to take everything
+        self.gate = gate                     # "Hey Zaddy" wake word, or None to take everything
         self.on_ignored = on_ignored or (lambda text: None)
         self._jobs: queue.Queue = queue.Queue()
         self._latest_partial: bytes | None = None
@@ -171,6 +169,11 @@ class VoicePipeline:
         with self._lock:
             self._latest_partial = pcm          # latest-wins: never queue stale partials
         self._jobs.put("partial")
+
+    def cancel_pending(self):
+        self.cancelled_at = time.monotonic()
+        if self.gate:
+            self.gate.armed_until = 0.0
 
     def final(self, pcm: bytes, t_end: float):
         self._jobs.put(("final", pcm, t_end))
@@ -225,18 +228,27 @@ class VoicePipeline:
                 self.log(f"[transcription failed: {e}]")
                 self._working = False
                 continue
+            if t_end <= self.cancelled_at:
+                self._working = False
+                continue
             latency = time.monotonic() - t_end
             self.latencies.append(latency)
+            if self.on_stop and text.strip(" .!?").lower() == "stop":
+                self.on_stop()
+                self._working = False
+                continue
             if text and self.gate:
                 kept = self.gate.filter(text)
                 if kept is None:
-                    self.on_ignored(text)        # no wake word (or just "Hey Sky": now armed)
+                    self.on_ignored(text)        # no wake word (or just "Hey Zaddy": now armed)
                     text = ""
                 else:
                     text = kept
             elif not text:
                 self.on_ignored("")
-            if text:
+            if text and self.on_stop and text.strip(" .!?").lower() == "stop":
+                self.on_stop()
+            elif text:
                 self.on_final(text, latency)
                 self.inbox.put(("text", text, time.monotonic(), "voice"))
             self._working = False

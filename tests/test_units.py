@@ -160,7 +160,7 @@ def test_cli_help_prints_on_a_legacy_windows_console():
     env = {**os.environ, "PYTHONIOENCODING": "cp1252"}
     r = subprocess.run([sys.executable, "-m", "ultradive.cli", "--help"], capture_output=True, env=env, timeout=60)
     assert r.returncode == 0, r.stderr.decode(errors="replace")[-400:]
-    assert b"usage: ultradive" in r.stdout
+    assert b"usage: agent-zaddy" in r.stdout
 
 
 def test_face_moods_follow_what_is_said():
@@ -190,16 +190,16 @@ def test_talk_back_text_is_speakable():
 def test_wake_word_gate():
     from ultradive.transcribe import WakeGate
     g = WakeGate()
-    assert g.filter("Hey Sky, open my email.") == "Open my email."
-    assert g.filter("High-skite play some music.") == "Play some music."      # how Whisper heard "Hi Sky"
-    assert g.filter("Hey Skate, what time is it?") == "What time is it?"
-    for other in ("What's the weather like today?", "Skip this song.", "Hey can you skip ahead?",
+    assert g.filter("Hey Zaddy, open my email.") == "Open my email."
+    assert g.filter("Hey, Zaddy play some music.") == "Play some music."
+    assert g.filter("Hi Zaddie, what time is it?") == "What time is it?"
+    for other in ("Hey Sky, start", "Hey Zaddyish", "What's the weather like today?", "Skip this song.", "Hey can you skip ahead?",
                   "The sky is blue today.", ""):
         assert g.filter(other) is None
-    assert g.filter("Hey Sky.") is None and g.armed()                         # "Hey Sky" … then the request
+    assert g.filter("Hey Zaddy.") is None and g.armed()                         # "Hey Zaddy" … then the request
     assert g.filter("Open the calendar.") == "Open the calendar." and not g.armed()
     assert g.filter("Open the calendar.") is None                             # not armed any more
-    assert g.heard("Hey Sky, op") and not g.heard("open the")
+    assert g.heard("Hey Zaddy, op") and not g.heard("open the")
 
 
 def test_smooth_mouse_path_eases_and_lands_exactly():
@@ -369,16 +369,16 @@ def test_hotkeys_parse_and_clash():
     assert set(hk.clashes({"pill": "ctrl+alt+space"})) == {"pill"}
 
 
-def test_hotkeys_fire_once_and_ignore_injected():
+def test_hotkeys_debounce_and_keep_stop_active_during_injection():
     from ultradive.hotkeys import Hotkeys
     import time as _t
     got, inj = [], {"on": False}
-    h = Hotkeys({"stop": lambda: got.append("stop")}, is_injecting=lambda: inj["on"], log=lambda m: None)
+    h = Hotkeys({"stop": lambda: got.append("stop"), "resume": lambda: got.append("resume")}, is_injecting=lambda: inj["on"], log=lambda m: None)
     h._fire("stop"); h._fire("stop")                       # key repeat while held
     inj["on"] = True
-    _t.sleep(0.4); h._fire("stop")                         # the agent's own typing
+    _t.sleep(0.4); h._fire("stop"); h._fire("resume")  # only Stop overrides input suppression
     _t.sleep(0.2)
-    assert got == ["stop"]
+    assert got == ["stop", "stop"]
 
 
 def test_done_face_is_not_sad_for_a_success():

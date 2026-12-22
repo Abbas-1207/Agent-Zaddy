@@ -56,8 +56,14 @@ class ScriptedClient:
             yield text[i:i + 7]
         self.emit_log.append((time.monotonic(), "stream_end"))
 
-    def complete(self, *a, **k):
-        return "ALLOW"
+    def complete(self, messages, **kwargs):
+        assert messages[-1]["content"][-1]["type"] == "image_url"
+        info = json.loads(messages[-1]["content"][0]["text"])
+        if "two-line" in info["request"][0]:
+            if not OUT.exists():
+                return '{"verified":false}'
+            return json.dumps({"verified": True, "evidence": OUT.read_text(), "answer": "note sent"})
+        return json.dumps({"verified": True, "evidence": "test app", "answer": info["claimed"] or "ok"})
 
 
 def xtest(script):
@@ -106,7 +112,13 @@ def main():
     ]
     ag, client, ex, logs = make_agent(turns)
     t0 = time.monotonic()
-    st = ag.run_task("write a two-line note and send it")
+    # Simulate the operator approving only this test app's two actions.
+    from unittest.mock import patch
+    def approve(text, options):
+        assert options[0] == "Deny" and options[1].startswith("Approve ")
+        OVERLAY.on_answer(options[1])
+    with patch.object(OVERLAY, "kind", "qt"), patch.object(OVERLAY, "ask", approve):
+        st = ag.run_task("write a two-line note and send it")
     ex.stop_listeners()
     first_action_t = next(t for t, m in logs if "click" in m)
     first_stream_end = client.emit_log[0][0]
@@ -194,7 +206,7 @@ xtest.fake_input(d, X.ButtonPress, 1); d.sync(); time.sleep(0.05); xtest.fake_in
     ok = (results["sent_text"] == "hello from ultradive\nsecond line, ASCII!? (ok)" and results["acted_before_stream_end"]
           and results["guard_paused"] and results["override_paused"] and results["esc_esc_stopped"]
           and results["blocked_rm_rf"] and results["done"] and results["no_blind_typing"]
-          and results["stop_latency_s"] < 0.5 and results["answered_on_pill"])
+          and results["stop_latency_s"] < 0.15 and results["answered_on_pill"])
     print("PASS" if ok else "FAIL")
     sys.exit(0 if ok else 1)
 

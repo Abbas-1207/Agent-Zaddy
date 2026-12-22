@@ -2,10 +2,10 @@
 
     python packaging/installers.py      # after packaging/build.py
 
-    Linux    UltraDive-<v>-linux-x64.AppImage    run it directly (chmod +x)
+    Linux    AgentZaddy-<v>-linux-x64.AppImage    run it directly (chmod +x)
              ultradive_<v>_amd64.deb             sudo apt install ./ultradive_<v>_amd64.deb
-    Windows  UltraDive-<v>-windows-x64-setup.exe  per-user install, Start menu entry, uninstaller
-    macOS    UltraDive-<v>-macos-arm64.dmg        drag UltraDive to Applications
+    Windows  AgentZaddy-<v>-windows-x64-setup.exe  per-user install, Start menu entry, uninstaller
+    macOS    AgentZaddy-<v>-macos-arm64.dmg        drag AgentZaddy to Applications
 
 Needs: Linux dpkg-deb and appimagetool (downloaded if missing), Windows Inno Setup (iscc),
 macOS hdiutil. The .zip/.tar.gz archives from build.py stay: the in-app updater uses them.
@@ -24,9 +24,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DIST, BUILD = ROOT / "dist", ROOT / "build"
-NAME, APP_ID = "UltraDive", "io.github.reallyfloppypenguin.ultradive"
+NAME, APP_ID = "AgentZaddy", "io.github.abbas-1207.agentzaddy"
 SUMMARY = "An AI agent that watches your screen and uses your computer for you"
-HOMEPAGE = "https://github.com/ReallyFloppyPenguin/UltraDive"
+HOMEPAGE = "https://github.com/Abbas-1207/Agent-Zaddy"
 APPIMAGETOOL = ("https://github.com/AppImage/appimagetool/releases/download/continuous/"
                 "appimagetool-x86_64.AppImage")
 
@@ -59,9 +59,9 @@ def deb(version: str) -> Path:
     _copytree(DIST / NAME, root / "opt" / "ultradive")
     (root / "usr" / "bin").mkdir(parents=True)
     launcher = root / "usr" / "bin" / "ultradive-app"
-    launcher.write_text('#!/bin/sh\nexec /opt/ultradive/UltraDive "$@"\n')
+    launcher.write_text('#!/bin/sh\nexec /opt/ultradive/AgentZaddy "$@"\n')
     cli = root / "usr" / "bin" / "ultradive"
-    cli.write_text('#!/bin/sh\nexec /opt/ultradive/UltraDive cli "$@"\n')
+    cli.write_text('#!/bin/sh\nexec /opt/ultradive/AgentZaddy cli "$@"\n')
     for f in (launcher, cli):
         f.chmod(0o755)
     for old in ("openskydive", "opendive"):                             # the old command names
@@ -69,14 +69,14 @@ def deb(version: str) -> Path:
     (root / "usr" / "bin" / "openskydive-app").symlink_to("ultradive-app")
     apps = root / "usr" / "share" / "applications"
     apps.mkdir(parents=True)
-    (apps / f"{APP_ID}.desktop").write_text(_desktop_entry("/opt/ultradive/UltraDive", "ultradive"))
+    (apps / f"{APP_ID}.desktop").write_text(_desktop_entry("/opt/ultradive/AgentZaddy", "ultradive"))
     icons = root / "usr" / "share" / "icons" / "hicolor" / "256x256" / "apps"
     icons.mkdir(parents=True)
     shutil.copy(BUILD / "ultradive.png", icons / "ultradive.png")
     size_kb = sum(f.stat().st_size for f in root.rglob("*") if f.is_file()) // 1024
     (root / "DEBIAN").mkdir()
     (root / "DEBIAN" / "control").write_text(
-        f"Package: ultradive\nVersion: {version}\nArchitecture: {arch}\nMaintainer: UltraDive <noreply@github.com>\n"
+        f"Package: ultradive\nVersion: {version}\nArchitecture: {arch}\nMaintainer: AgentZaddy <noreply@github.com>\n"
         f"Installed-Size: {size_kb}\nSection: utils\nPriority: optional\nHomepage: {HOMEPAGE}\n"
         "Depends: libc6, libportaudio2, libxcb-cursor0\n"
         "Conflicts: openskydive, opendive\nReplaces: openskydive, opendive\n"   # its names before the renames
@@ -95,9 +95,9 @@ def appimage(version: str) -> Path:
     _copytree(DIST / NAME, appdir / "usr" / "lib" / "ultradive")
     run = appdir / "AppRun"
     run.write_text('#!/bin/sh\nHERE="$(dirname "$(readlink -f "$0")")"\n'
-                   'exec "$HERE/usr/lib/ultradive/UltraDive" "$@"\n')
+                   'exec "$HERE/usr/lib/ultradive/AgentZaddy" "$@"\n')
     run.chmod(0o755)
-    (appdir / f"{APP_ID}.desktop").write_text(_desktop_entry("UltraDive", "ultradive"))
+    (appdir / f"{APP_ID}.desktop").write_text(_desktop_entry("AgentZaddy", "ultradive"))
     shutil.copy(BUILD / "ultradive.png", appdir / "ultradive.png")
     tool = shutil.which("appimagetool")
     if not tool:
@@ -115,32 +115,22 @@ def appimage(version: str) -> Path:
 ISS = r"""
 #define V "{version}"
 [Setup]
-AppId={{{{8E0F7A52-6A0B-4C7D-9D0C-0A3D1E2B6F11}}
-AppName=UltraDive
+AppId={{{{96D4B63A-B815-48FB-8492-01981B51386B}}
+AppName=AGENT ZADDY
 AppVersion={{#V}}
-AppPublisher=UltraDive
+AppPublisher=AGENT ZADDY
 AppPublisherURL={homepage}
-DefaultDirName={{localappdata}}\Programs\UltraDive
+DefaultDirName={{localappdata}}\Programs\AgentZaddy
 DisableProgramGroupPage=yes
 DisableDirPage=auto
 PrivilegesRequired=lowest
 OutputDir={dist}
-OutputBaseFilename=UltraDive-{{#V}}-windows-{arch}-setup
+OutputBaseFilename=AgentZaddy-{{#V}}-windows-{arch}-setup
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
-UninstallDisplayIcon={{app}}\UltraDive.exe
+UninstallDisplayIcon={{app}}\AgentZaddy.exe
 CloseApplications=yes
-
-[InstallDelete]
-; UltraDive was called OpenSkydive (0.4-0.7) and OpenDive (0.3): remove their programs and shortcuts when
-; upgrading over them (the AppId is the same, so it installs into the same folder)
-Type: files; Name: "{{app}}\OpenSkydive.exe"
-Type: files; Name: "{{userprograms}}\OpenSkydive.lnk"
-Type: files; Name: "{{userdesktop}}\OpenSkydive.lnk"
-Type: files; Name: "{{app}}\OpenDive.exe"
-Type: files; Name: "{{userprograms}}\OpenDive.lnk"
-Type: files; Name: "{{userdesktop}}\OpenDive.lnk"
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
@@ -149,11 +139,11 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 Source: "{src}\*"; DestDir: "{{app}}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Icons]
-Name: "{{userprograms}}\UltraDive"; Filename: "{{app}}\UltraDive.exe"
-Name: "{{userdesktop}}\UltraDive"; Filename: "{{app}}\UltraDive.exe"; Tasks: desktopicon
+Name: "{{userprograms}}\AGENT ZADDY"; Filename: "{{app}}\AgentZaddy.exe"
+Name: "{{userdesktop}}\AGENT ZADDY"; Filename: "{{app}}\AgentZaddy.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{{app}}\UltraDive.exe"; Description: "Open UltraDive"; Flags: nowait postinstall skipifsilent
+Filename: "{{app}}\AgentZaddy.exe"; Description: "Open AGENT ZADDY"; Flags: nowait postinstall skipifsilent
 """
 
 

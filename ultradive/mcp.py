@@ -1,11 +1,11 @@
 """MCP (Model Context Protocol), both ways, over stdio.
 
-As a client: UltraDive starts the MCP servers you list in Settings → MCP servers (the same
+As a client: AGENT ZADDY starts the MCP servers you list in Settings → MCP servers (the same
 {"mcpServers": {...}} JSON that Claude Desktop and Cursor use) and the agent can call their tools
 with {"a":"mcp","server":"github","tool":"search_issues","args":{...}}. Results go back to the model.
 
 As a server: `ultradive mcp` lets other agents (Claude Code, Cursor, Claude Desktop…) drive
-your computer through UltraDive:
+your computer through AGENT ZADDY:
 
     claude mcp add ultradive -- ultradive mcp
 
@@ -148,7 +148,7 @@ class Hub:
                                                  spec.get("cwd"))
             except Exception as e:
                 self.errors[name] = str(e)
-                log(f"ultradive · MCP server {name} didn't start: {e}")
+                log(f"AGENT ZADDY · MCP server {name} didn't start: {e}")
 
     def __bool__(self):
         return bool(self.servers)
@@ -182,7 +182,7 @@ class Hub:
 # ---------------------------------------------------------------------- server
 SERVER_TOOLS = [
     {"name": "run_task",
-     "description": "Do a task on this computer's screen with UltraDive (it sees the screen and uses the mouse "
+     "description": "Do a task on this computer's screen with AGENT ZADDY (it sees the screen and uses the mouse "
                     "and keyboard), then return its summary. The user watches it happen and can stop it.",
      "inputSchema": {"type": "object", "properties": {
          "task": {"type": "string", "description": "What to do, in plain words."},

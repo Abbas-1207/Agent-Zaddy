@@ -1,4 +1,4 @@
-"""Global keyboard shortcuts: control UltraDive from any app.
+"""Global keyboard shortcuts: control AGENT ZADDY from any app.
 
 Shortcuts are stored in settings as readable text ("Ctrl+Alt+Space"); an empty string turns one off.
 Parsing and checking need nothing but the standard library, so they can be tested anywhere; the
@@ -14,7 +14,7 @@ import time
 # action -> (label, what it does, default)
 ACTIONS: dict[str, tuple[str, str, str]] = {
     "type":   ("Type a request", "Opens a box in the pill to type what to do.", "Ctrl+Alt+Space"),
-    "talk":   ("Talk now", "Starts listening straight away, without saying \u201cHey Sky\u201d.", "Ctrl+Alt+V"),
+    "talk":   ("Talk now", "Starts listening straight away, without saying \u201cHey Zaddy\u201d.", "Ctrl+Alt+V"),
     "stop":   ("Stop", "Stops the task that's running.", "Ctrl+Alt+X"),
     "resume": ("Resume", "Carries on with the task you stopped.", "Ctrl+Alt+R"),
     "pill":   ("Show or hide the pill", "Hides the pill, or brings it back.", "Ctrl+Alt+H"),
@@ -130,7 +130,7 @@ class Hotkeys:
     """Listens for the shortcuts system-wide and calls a handler for each.
 
     Keys the agent itself types (`is_injecting()` true) never trigger a shortcut. Works on Windows,
-    macOS (with the Accessibility permission UltraDive already needs) and X11; on Wayland only while
+    macOS (with the Accessibility permission AGENT ZADDY already needs) and X11; on Wayland only while
     an X11 app has focus, as with any app that can't use the compositor's own shortcut settings."""
 
     def __init__(self, handlers: dict, is_injecting=lambda: False, log=print):
@@ -161,13 +161,13 @@ class Hotkeys:
                     self._listener = None
                     problems.append(f"shortcuts are unavailable here: {e}")
         for p in problems:
-            self.log(f"ultradive · shortcut {p}")
+            self.log(f"AGENT ZADDY · shortcut {p}")
         return problems
 
     def _fire(self, action: str):
         if os.environ.get("ULTRADIVE_DEBUG_KEYS"):
             self.log(f"shortcut: {action}")
-        if self.is_injecting():
+        if action != "stop" and self.is_injecting():
             return
         now = time.monotonic()
         if now - self._last.get(action, 0.0) < 0.35:   # key repeat while held
@@ -181,7 +181,7 @@ class Hotkeys:
         try:
             fn()
         except Exception as e:
-            self.log(f"ultradive · shortcut {action} failed: {e}")
+            self.log(f"AGENT ZADDY · shortcut {action} failed: {e}")
 
     def _stop(self):
         if self._listener is not None:

@@ -97,7 +97,7 @@ class Mic:
         if self.backend == "file":
             pcm = load_wav_16k(self.device) + bytes(2 * int(RATE * 1.5))   # + trailing silence
             t0 = time.monotonic()
-            print(f"ultradive · playing {self.device} from {time.time():.3f}", file=sys.stderr, flush=True)
+            print(f"AGENT ZADDY · playing {self.device} from {time.time():.3f}", file=sys.stderr, flush=True)
             for i, off in enumerate(range(0, len(pcm) - CHUNK * 2 + 1, CHUNK * 2)):
                 if self._stop.is_set():
                     return

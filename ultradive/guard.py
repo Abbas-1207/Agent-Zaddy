@@ -1,22 +1,10 @@
-"""Real-time safeguards.
-
-OpenAI describes two stages for Skydive: a fast real-time check on every
-response/action, then a slower reasoning reviewer for flagged cases. It also
-pauses for a few seconds and asks for review before consequential actions
-(sending a message, permanently deleting files).
-
-Open-model replica:
-  stage 1  `assess()`: zero-latency rules run on every action
-           (blocklist of destructive shell patterns, consequential keywords,
-           and the policy model's own `confirm` flag).
-  stage 2  `review()`: optional LLM reviewer (a fast free text model) that only
-           sees flagged actions and judges whether they match the user's request.
-  then     `confirm()`: countdown banner; a single Esc cancels.
-"""
+"""A safety reviewer can veto actions. Only a fresh user decision can grant permission."""
 from __future__ import annotations
 
 import re
 import time
+import secrets
+import threading
 
 BLOCK_PATTERNS = [
     r"rm\s+-[a-z]*r[a-z]*f?\s+(/|~|\$HOME)(\s|$)", r"rm\s+-[a-z]*f[a-z]*r\s+(/|~|\$HOME)(\s|$)",
@@ -43,6 +31,22 @@ def assess(action: dict, recent_text: str = "") -> tuple[str, str]:
     for p in BLOCK_PATTERNS:
         if re.search(p, text, re.I):
             return "block", f"destructive command pattern: {p}"
+    keys = str(action.get("keys") or action.get("key") or "").lower().replace(" ", "")
+    keys = keys.partition("*")[0].replace("control", "ctrl").replace("return", "enter")
+    keys = set(keys.split("+"))
+    target = str(action.get("target", ""))
+    if kind in ("key", "hotkey"):
+        if ({"w", "f4"} & keys and {"ctrl", "cmd", "alt", "meta"} & keys) or "q" in keys and "cmd" in keys:
+            return "confirm", "Close tab or window (may include pinned tabs)"
+        if keys & {"enter", "delete", "del", "send", "f10", "backspace"}:
+            return "confirm", f"Submit or delete using {text.strip()}"
+    if kind == "type" and any(c in text for c in "\r\n"):
+        return "confirm", "Type text containing Enter (may submit)"
+    if kind in ("click", "double_click", "dblclick", "right_click", "drag"):
+        if action.get("button") == "middle" or re.search(r"\b(close|unpin|pinned|dismiss)\b", target, re.I):
+            return "confirm", "Close or change a potentially pinned tab"
+        if CONSEQUENTIAL.search(target) or re.search(r"\b(spend|donate|subscribe|place bid)\b", target, re.I):
+            return "confirm", f"Click {target!r}"
     if action.get("confirm"):
         return "confirm", str(action["confirm"])
     if kind == "window":                    # the agent's own Python: check what it can touch
@@ -51,13 +55,6 @@ def assess(action: dict, recent_text: str = "") -> tuple[str, str]:
         if why:
             return "confirm", why
         return "ok", ""
-    if kind in ("key", "hotkey") and re.search(r"shift\+del", text.replace(" ", ""), re.I):
-        return "confirm", "permanent delete (Shift+Delete)"
-    # Enter/click right after typing something consequential, e.g. "rm file" + Enter
-    if kind in ("key", "hotkey") and "enter" in text.lower() and CONSEQUENTIAL.search(recent_text or ""):
-        return "confirm", f"submitting: {recent_text[-80:]!r}"
-    if kind == "click" and CONSEQUENTIAL.search(str(action.get("target", ""))):
-        return "confirm", f"clicking {action.get('target')!r}"
     return "ok", ""
 
 
@@ -75,32 +72,39 @@ def review(client, goal: str, action: dict, reason: str) -> tuple[bool, str]:
     try:
         out = client.complete([{"role": "user", "content": REVIEW_PROMPT.format(
             goal=goal, action=action, reason=reason)}], max_tokens=60)
-    except Exception as e:  # reviewer unavailable -> fall back to human confirmation only
-        return True, f"reviewer unavailable ({e.__class__.__name__})"
-    first = out.strip().split()[0].upper() if out.strip() else "ALLOW"
-    return (not first.startswith("DENY")), out.strip()[:200]
+    except Exception as e:
+        return False, f"reviewer unavailable ({e.__class__.__name__})"
+    first = out.strip().split()[0].upper() if out.strip() else ""
+    return first == "ALLOW", out.strip()[:200]
 
 
-def confirm(executor, overlay, reason: str, seconds: float = 3.0, log=print) -> bool:
-    """Countdown pause. A single Esc (or taking over the mouse) cancels."""
-    from pynput import keyboard
+def confirm(executor, overlay, reason: str, seconds: float = 90, log=print) -> bool:
+    """Accept a single fresh HUD response. Never take an inbox message or model output as consent."""
+    if not overlay.enabled or executor.stopped.is_set() or seconds <= 0:
+        return False
+    if getattr(overlay, "kind", None) == "tk":
+        log("Approval requires the Qt HUD. Install the ui extra.")
+        return False
+    choice = "Approve " + secrets.token_hex(3)
+    reply = threading.Event()
+    answer = []
 
-    cancelled = {"v": False}
+    def receive(text):
+        if not reply.is_set():
+            answer.append(text)
+            reply.set()
 
-    def on_press(k):
-        if k == keyboard.Key.esc:
-            cancelled["v"] = True
-
-    msg = f"⚠ About to: {reason}  —  Esc to cancel ({seconds:.0f}s)"
-    log(msg)
-    overlay.confirm(f"{reason}", seconds)
-    with keyboard.Listener(on_press=on_press):
+    old = overlay.on_answer
+    overlay.on_answer = receive
+    try:
+        log(f"⚠ About to: {reason} — approval required on the pill")
+        overlay.ask(reason, ["Deny", choice])
         end = time.monotonic() + seconds
-        while time.monotonic() < end:
-            if cancelled["v"] or executor.stopped.is_set():
-                break
-            time.sleep(0.05)
-    executor._esc_times.clear()  # the cancel Esc shouldn't count toward double-Esc stop
-    if executor.paused.is_set():
-        cancelled["v"] = True
-    return not cancelled["v"]
+        while not reply.wait(0.01):
+            if time.monotonic() >= end or executor.stopped.is_set() or not overlay.enabled:
+                return False
+        return (answer == [choice] and time.monotonic() < end
+                and not executor.stopped.is_set() and overlay.enabled)
+    finally:
+        overlay.on_answer = old
+        overlay.state("waiting", "Checking permission")

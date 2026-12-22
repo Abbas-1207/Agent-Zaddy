@@ -1,7 +1,7 @@
 """Talking back: speak the agent's replies when you spoke to it.
 
 Neural voices that run on this computer: Piper (`piper-tts`, ~60 MB per voice) or Kokoro (`kokoro-onnx`,
-~115 MB for all its voices), downloaded once into ~/.ultradive/voices. Until then, or without them,
+~115 MB for all its voices), downloaded once into ~/.agent-zaddy/voices. Until then, or without them,
 it uses the system voice: `say` on macOS, SAPI on Windows, spd-say / espeak-ng on Linux.
 
 While it speaks, `speaking()` is true (the microphone ignores itself) and `on_level` gets the
@@ -18,7 +18,7 @@ import threading
 import time
 from pathlib import Path
 
-VOICE = "en_US-lessac-medium"
+VOICE = "en_US-ryan-medium"
 MAX_CHARS = 400
 FRAME_S = 0.06
 
@@ -88,6 +88,7 @@ class Speaker:
         self._cv = threading.Condition()
         self._stop = threading.Event()
         self._proc = None
+        self._output = None
         self._downloading = False
         self.idle = threading.Event()
         self.idle.set()
@@ -111,13 +112,17 @@ class Speaker:
             self._cv.notify()
 
     def stop(self):
+        global _speaking_until
         with self._cv:
             self._q.clear()
-        self._stop.set()
-        self.idle.set()
-        p = self._proc
-        if p and p.poll() is None:
-            p.terminate()
+            self._stop.set()
+            self.idle.set()
+            _speaking_until = 0.0
+            if self._output:
+                self._output.stop()
+                self._output = None
+            if self._proc and self._proc.poll() is None:
+                self._proc.terminate()
 
     def engine(self) -> str:
         if self._load():
@@ -131,7 +136,7 @@ class Speaker:
                 while not self._q:
                     self._cv.wait()
                 text = self._q.pop(0)
-            self._stop.clear()
+                self._stop.clear()
             try:
                 if self.record and not self._load():  # recording: never out loud, wait for the voice
                     t0 = time.monotonic()
@@ -142,7 +147,7 @@ class Speaker:
                 elif not self.record:
                     self._say_system(text)
             except Exception as e:                    # never let speech take the agent down
-                print(f"ultradive · couldn't speak: {e}", file=sys.stderr)
+                print(f"AGENT ZADDY · couldn't speak: {e}", file=sys.stderr)
             finally:
                 if self.on_level:
                     self.on_level(None)               # mouth closed
@@ -163,7 +168,7 @@ class Speaker:
                 try:
                     fn()
                 except Exception as e:
-                    print(f"ultradive · couldn't download the voice ({e}); using the system voice",
+                    print(f"AGENT ZADDY · couldn't download the voice ({e}); using the system voice",
                           file=sys.stderr)
                     self._failed = True
                 finally:
@@ -181,7 +186,7 @@ class Speaker:
         except ImportError:
             self._failed = True
         except Exception as e:
-            print(f"ultradive · the {self.kind} voice didn't load ({e}); using the system voice", file=sys.stderr)
+            print(f"AGENT ZADDY · the {self.kind} voice didn't load ({e}); using the system voice", file=sys.stderr)
             self._failed = True
         return self._synth
 
@@ -261,7 +266,11 @@ class Speaker:
             sd = None
         else:
             import sounddevice as sd
-            sd.play(audio, rate)
+            with self._cv:
+                if self._stop.is_set():
+                    return
+                self._output = sd
+                sd.play(audio, rate)
         t0 = time.monotonic()
         for i, lv in enumerate(levels):           # drive the mouth in step with the audio
             if self._stop.is_set():
@@ -273,9 +282,11 @@ class Speaker:
             _mark(max(0.0, len(audio) / rate - (time.monotonic() - t0)))
             delay = t0 + (i + 1) * FRAME_S - time.monotonic()
             if delay > 0:
-                time.sleep(delay)
+                self._stop.wait(delay)
         if sd:
             sd.wait()
+            with self._cv:
+                self._output = None
 
     def _say_system(self, text: str):
         cmd = _system_cmd(text)
@@ -283,7 +294,10 @@ class Speaker:
             return
         est = max(1.0, len(text.split()) / 2.7)   # ~160 words a minute: a mouth that moves for as long
         _mark(est)
-        self._proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        with self._cv:
+            if self._stop.is_set():
+                return
+            self._proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         t0, i = time.monotonic(), 0
         while self._proc.poll() is None:
             if self._stop.is_set():

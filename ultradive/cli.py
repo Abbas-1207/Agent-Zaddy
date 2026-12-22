@@ -1,4 +1,4 @@
-"""ultradive: tell your computer what to do, by typing or speaking, and watch it happen."""
+"""AGENT ZADDY: tell your computer what to do, by typing or speaking, and watch it happen."""
 from __future__ import annotations
 
 import argparse
@@ -8,7 +8,7 @@ import sys
 import threading
 import time
 
-DEFAULT_MODEL = "google/gemma-4-31b-it:free"
+DEFAULT_MODEL = "ollama:qwen2.5vl:7b"
 OMNI_MODEL = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
 GUARD_MODEL = "nvidia/nemotron-3.5-lightning:free"
 
@@ -35,13 +35,10 @@ def main(argv=None):
         from .mcp import serve
         serve()
         return 0
-    p = argparse.ArgumentParser(prog="ultradive", description=__doc__)
+    p = argparse.ArgumentParser(prog="agent-zaddy", description=__doc__)
     p.add_argument("task", nargs="*", help="what to do (omit for interactive mode)")
-    p.add_argument("--model", default=None,
-                   help=f"policy model: an OpenRouter id (default {DEFAULT_MODEL}; {OMNI_MODEL} with --voice); "
-                        "claude-code:<model> for the local Claude Code CLI; or provider:model for openai, "
-                        "anthropic, gemini, groq, mistral, together, xai, ollama, lmstudio or local "
-                        "(any OpenAI-compatible server; set its URL with ULTRADIVE_LOCAL_URL)")
+    p.add_argument("--model", default=None, help=f"local Ollama vision model (default {DEFAULT_MODEL}) "
+                   "or an OpenRouter model ending in :free")
     p.add_argument("--voice", action="store_true", help="listen on the microphone, with live transcription")
     p.add_argument("--no-voice", dest="voice", action="store_false", help="don't listen, even if voice is on in settings")
     p.add_argument("--voice-file", default=None, help="play a 16-bit WAV as if spoken (implies --voice; demos/tests)")
@@ -54,7 +51,7 @@ def main(argv=None):
                    help="seconds of silence that end what you said (default from settings: 1.2)")
     p.add_argument("--language", default=None, help="spoken language code (default: auto-detect)")
     p.add_argument("--asr-model", default=OMNI_MODEL, help="OpenRouter audio model for --transcribe remote")
-    p.add_argument("--transcript", default=None, help="session transcript file (default ~/.ultradive/transcripts/<time>.md)")
+    p.add_argument("--transcript", default=None, help="session transcript file (default ~/.agent-zaddy/transcripts/<time>.md)")
     p.add_argument("--no-transcript", action="store_true", help="don't keep a session transcript")
     p.add_argument("--guard-model", default=GUARD_MODEL, help="second-stage safety reviewer ('' to disable)")
     p.add_argument("--speed", choices=SPEEDS, default="default")
@@ -68,13 +65,13 @@ def main(argv=None):
                    help="beta, Linux: work on a private background screen (Xvfb) so you keep yours")
     p.add_argument("--no-background", dest="background", action="store_false")
     p.add_argument("--memory", dest="memory", action="store_true", default=None,
-                   help="beta: remember facts about you between sessions (~/.ultradive/memory.md)")
+                   help="beta: remember facts about you between sessions (~/.agent-zaddy/memory.md)")
     p.add_argument("--no-memory", dest="memory", action="store_false")
     p.add_argument("--smooth", dest="smooth", action="store_true", default=None,
                    help="move the mouse smoothly, like a person (Settings, Speed)")
     p.add_argument("--no-smooth", dest="smooth", action="store_false")
     from . import __version__
-    p.add_argument("--version", action="version", version=f"ultradive {__version__}")
+    p.add_argument("--version", action="version", version=f"AGENT ZADDY {__version__}")
     p.add_argument("--windows", dest="windows", action="store_true", default=None,
                    help="let it show results in windows of its own (Settings, Beta)")
     p.add_argument("--no-windows", dest="windows", action="store_false")
@@ -84,7 +81,7 @@ def main(argv=None):
     p.add_argument("--camera-device", default=None, metavar="DEV",
                    help="which camera: a number, or a video file (default: the first camera)")
     p.add_argument("--wake", dest="wake", action="store_true", default=None,
-                   help='only respond to speech that starts with "Hey Sky" (Settings, Voice)')
+                   help='only respond to speech that starts with "Hey Zaddy" (Settings, Voice)')
     p.add_argument("--no-wake", dest="wake", action="store_false")
     p.add_argument("--no-hotkeys", dest="hotkeys", action="store_false", default=True,
                    help="don't listen for the global keyboard shortcuts (Settings, Keyboard shortcuts)")
@@ -100,7 +97,7 @@ def main(argv=None):
     p.add_argument("--no-schedules", dest="schedules", action="store_false", default=True,
                    help="don't run saved schedules in this session")
     p.add_argument("--max-steps", type=int, default=40)
-    p.add_argument("--confirm-seconds", type=float, default=3.0)
+    p.add_argument("--confirm-seconds", type=float, default=90.0, help="seconds before denying an unanswered approval")
     p.add_argument("--overlay", dest="overlay", action="store_true", default=None,
                    help="on-screen highlights and captions (default: on for Linux, off on Windows/macOS)")
     p.add_argument("--no-overlay", dest="overlay", action="store_false")
@@ -161,7 +158,7 @@ def main(argv=None):
     if args.voice and args.transcribe != "off":
         from .transcribe import make_transcriber
         remote = None
-        if args.transcribe in ("auto", "remote") and os.environ.get("OPENROUTER_API_KEY"):
+        if args.transcribe == "remote" and os.environ.get("OPENROUTER_API_KEY"):
             remote = Client(args.asr_model, reasoning="none")
         transcriber = make_transcriber(args.transcribe, args.whisper_model, args.language, remote,
                                        caption_model=args.caption_model or None)
@@ -173,18 +170,14 @@ def main(argv=None):
         """The second-opinion client: None in settings means the default reviewer, "" means off."""
         if guard_model is None:
             guard_model = GUARD_MODEL
-        if guard_model == GUARD_MODEL and model.startswith("claude-code"):
-            guard_model = "claude-code:haiku"          # same backend, no OpenRouter key needed
-        elif guard_model == GUARD_MODEL and split_model(model)[0] != "openrouter" \
-                and not os.environ.get("OPENROUTER_API_KEY"):
-            guard_model = model                        # same provider (e.g. a local server): no extra key
+        if guard_model == GUARD_MODEL:
+            guard_model = model
         if not guard_model:
             return None
         try:
             return make_client(guard_model, reasoning="none")
         except ModelError as e:
-            print(f"[safety reviewer disabled: {e}] (rules + confirmation countdown still apply)")
-            return None
+            sys.exit(f"Cannot start the safety reviewer: {e}")
     reviewer = make_reviewer(args.guard_model)
 
     stream = ScreenStream(fps=6 if args.speed == "fastest" else 4, max_side=sp["max_side"],
@@ -216,7 +209,7 @@ def main(argv=None):
             cam = _camera.Camera(args.camera_device if args.camera_device is not None
                                  else config.load().get("camera_device") or "")
         else:
-            print(f"ultradive · camera: {why}", file=sys.stderr)
+            print(f"AGENT ZADDY · camera: {why}", file=sys.stderr)
     settings = Settings(mode=args.mode, frames=sp["frames"], jpeg_quality=sp["jpeg"],
                         settle_quiet=sp["quiet"], max_steps=args.max_steps,
                         confirm_seconds=args.confirm_seconds, coords=native_coords(model),
@@ -232,18 +225,18 @@ def main(argv=None):
         reg = _plugins.Registry([pl for pl in loaded if not pl.error])
         for pl in loaded:
             if pl.error:
-                print(f"ultradive · plugin {pl.name} didn't load: {pl.error}", file=sys.stderr)
+                print(f"AGENT ZADDY · plugin {pl.name} didn't load: {pl.error}", file=sys.stderr)
         for msg in reg.skipped:
-            print(f"ultradive · {msg}", file=sys.stderr)
+            print(f"AGENT ZADDY · {msg}", file=sys.stderr)
         if reg:
-            print(f"ultradive · plugins: {', '.join(sorted(reg.actions))}", file=sys.stderr)
+            print(f"AGENT ZADDY · plugins: {', '.join(sorted(reg.actions))}", file=sys.stderr)
     hub = None
     servers = config.load().get("mcp_servers") or {}
     if servers and args.mcp:
         from .mcp import Hub
         hub = Hub(servers, log=lambda m: print(m, file=sys.stderr))
         if hub:
-            print("ultradive · MCP: " + ", ".join(f"{n} ({len(sv.tools)} tools)"
+            print("AGENT ZADDY · MCP: " + ", ".join(f"{n} ({len(sv.tools)} tools)"
                                                    for n, sv in hub.servers.items()), file=sys.stderr)
     agent = Agent(client, stream, ex, ov, settings, inbox, reviewer=reviewer, asr=asr,
                   audio_native=audio_native and args.voice and transcriber is None, trace_dir=args.trace,
@@ -315,9 +308,12 @@ def main(argv=None):
 
             def on_ignored(text):
                 gate = wake["gate"]
-                if gate and gate.armed():        # "Hey Sky" on its own: listening for the request
+                if gate and gate.armed():        # "Hey Zaddy" on its own: listening for the request
                     listening()
-                    print("\r\033[K🎙  Hey Sky: listening…", flush=True)
+                    print(f"\r\033[K🎙  {gate.GREETING}", flush=True)
+                    ov.state("listening", gate.GREETING)
+                    if agent.speaker and not ex.stopped.is_set():
+                        agent.speaker.speak(gate.GREETING)
 
                     def expire():
                         if not gate.armed():
@@ -326,7 +322,7 @@ def main(argv=None):
                 else:
                     not_listening()
 
-            def talk_now():                      # the Talk now shortcut: listen without "Hey Sky"
+            def talk_now():                      # the Talk now shortcut: listen without "Hey Zaddy"
                 gate = wake["gate"]
                 if gate:
                     gate.armed_until = time.monotonic() + gate.ARMED_S
@@ -340,11 +336,15 @@ def main(argv=None):
             voice_hooks["talk"] = talk_now
 
             voice = VoicePipeline(transcriber, inbox, on_partial=show_partial2, on_final=show_final2,
-                                  gate=wake["gate"], on_ignored=on_ignored).start()
+                                  gate=wake["gate"], on_ignored=on_ignored, on_stop=ex.stopped.set).start()
+            def stop_and_silence():
+                voice.cancel_pending()
+                agent._silence()
+            ex.stopped.on_stop = stop_and_silence
             mic = Mic(device=device, on_partial=voice.partial, on_final=voice.final, pause_s=pause_s,
                       muted=_speaking, on_start=on_start, on_drop=not_listening).start()
             if wake["gate"]:
-                print("🎙  say \u201cHey Sky\u201d to start a request", flush=True)
+                print("🎙  say \u201cHey Zaddy\u201d to start a request", flush=True)
         else:
             mic = Mic(inbox, device=device, pause_s=pause_s, muted=_speaking).start()
         print("🎙  listening… (speak your request; Esc Esc stops a task)")
@@ -428,7 +428,7 @@ def main(argv=None):
             quit_now()                            # /quit or the app closed our input: leave promptly
         threading.Thread(target=read_stdin, daemon=True).start()
         if interactive:
-            print(f"ultradive · {model} · {args.mode}/{args.speed} · type a request (Esc Esc stops, Ctrl+C quits)")
+            print(f"AGENT ZADDY · {model} · {args.mode}/{args.speed} · type a request (Esc Esc stops, Ctrl+C quits)")
 
     task = " ".join(args.task) or None
     try:
@@ -439,11 +439,14 @@ def main(argv=None):
                 or not inbox.empty()
         st = agent.run_task(task, interactive=interactive, keep_alive=keep_alive)
         lat = st.first_action_latency
+        median = f"{sorted(lat)[len(lat)//2]:.2f}s" if lat else "unavailable"
         print(f"\n— {st.t_end - st.t_start:.1f}s · {st.model_calls} model calls · {st.actions} actions · "
-              f"first-action latency median {sorted(lat)[len(lat)//2] if lat else float('nan'):.2f}s · "
+              f"first-action latency median {median} · "
               f"{'done' if st.done else 'not finished'}")
+        return 0 if st.done or interactive else 1
     except KeyboardInterrupt:
-        pass
+        ex.stopped.set()
+        return 130
     finally:
         if agent.speaker and not quitting.is_set():
             agent.speaker.wait(30)            # finish saying the last thing before leaving
@@ -476,4 +479,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

@@ -1,6 +1,6 @@
-"""User settings shared by the UltraDive app, the CLI and the HUD.
+"""User settings shared by the AGENT ZADDY app, the CLI and the HUD.
 
-Stored as JSON in ~/.ultradive/config.json (or $ULTRADIVE_HOME/config.json). Command-line flags
+Stored as JSON in ~/.agent-zaddy/config.json (or $ULTRADIVE_HOME/config.json). Command-line flags
 always win over saved settings. The OpenRouter key, if you save one, goes in a separate
 file readable only by you (secrets.json, mode 600), never in config.json.
 """
@@ -11,7 +11,7 @@ import os
 from pathlib import Path
 
 DEFAULTS: dict = {
-    "model": "",                 # '' = the CLI's built-in default
+    "model": "ollama:qwen2.5vl:7b",                 # '' = the CLI's built-in default
     "speed": "default",          # default | fastest
     "mode": "dive",              # dive | classic
     "voice": False,
@@ -21,14 +21,14 @@ DEFAULTS: dict = {
     "voice_pause": "normal",     # short | normal | long: how long a pause ends what you said
     "talk_back": False,          # speak replies aloud when you spoke to it
     "smooth_mouse": False,       # glide the pointer instead of jumping
-    "tts_voice": "piper:en_US-lessac-medium",   # see tts.VOICES
-    "wake_word": False,          # only respond after "Hey Sky"
+    "tts_voice": "piper:en_US-ryan-medium",   # see tts.VOICES
+    "wake_word": True,          # only respond after "Hey Zaddy"
     "camera": False,             # Beta: the agent can look through the webcam
     "camera_device": "",         # "" = the first camera; a number or a video file also work
-    "confirm_seconds": 3.0,
+    "confirm_seconds": 90.0,
     "guard_model": None,         # None = the CLI's default reviewer; '' = off
     "transcripts": True,
-    "theme": "system",
+    "theme": "dark",
     "plugins": {},           # system | light | dark
     "overlay": True,
     "hotkeys": {},               # action -> "Ctrl+Alt+Space"; missing = the default, "" = off (hotkeys.py)
@@ -56,30 +56,10 @@ _CLI = {"model": "model", "speed": "speed", "mode": "mode", "voice": "voice", "t
         "guard_model": "guard_model", "overlay": "overlay"}
 
 
-_migrated = False
-
-
 def home() -> Path:
-    """~/.ultradive. UltraDive was called OpenSkydive, and before that OpenDive: the newest of their
-    folders (~/.openskydive, else ~/.opendive) is copied over once."""
-    env = os.environ.get("ULTRADIVE_HOME") or os.environ.get("OPENSKYDIVE_HOME") or os.environ.get("OPENDIVE_HOME")
-    if env:
-        return Path(env)
-    new = Path.home() / ".ultradive"
-    global _migrated
-    if not _migrated:
-        _migrated = True
-        for name in (".openskydive", ".opendive"):
-            old = Path.home() / name
-            if old.is_dir() and not new.exists():
-                import shutil
-                try:
-                    shutil.copytree(old, new, symlinks=True,
-                                    ignore=shutil.ignore_patterns("Singleton*", "*.lock", "lock"))
-                except Exception:
-                    pass                  # a partial copy is still better than nothing; the old one stays intact
-                break
-    return new
+    """Keep settings and session history isolated from upstream installations."""
+    env = os.environ.get("AGENT_ZADDY_HOME") or os.environ.get("ULTRADIVE_HOME")
+    return Path(env) if env else Path.home() / ".agent-zaddy"
 
 
 def path() -> Path:

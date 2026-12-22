@@ -12,7 +12,6 @@ from __future__ import annotations
 import threading
 import time
 
-from pynput import keyboard, mouse
 
 from .motion import smooth_path  # noqa: F401  (pure maths, testable without a display)
 
@@ -132,12 +131,23 @@ class Stopped(Exception):
     pass
 
 
+class StopSignal(threading.Event):
+    """All stop sources interrupt playback immediately, even during model I/O."""
+    on_stop = None
+
+    def set(self):
+        super().set()
+        if self.on_stop:
+            self.on_stop()
+
+
 class Executor:
     def __init__(self, to_screen, cursor_speed: float = 6000.0, type_delay: float = 0.004):
         self.to_screen = to_screen
         self.cursor_speed = cursor_speed
         self.smooth = False          # glide like a person: eased, slightly curved, ~0.2-0.5 s per move
         self.type_delay = type_delay
+        from pynput import mouse
         self.m = mouse.Controller()
         from .platform import make_keyboard
         self.kb = make_keyboard()
@@ -147,13 +157,16 @@ class Executor:
         from .injected import RecentPoints
         self._our_points = RecentPoints()     # every point our own moves passed through, for a moment
         self.paused = threading.Event()       # set while the user is driving
-        self.stopped = threading.Event()      # set by double-Esc
+        self.stopped = StopSignal()      # set by double-Esc
         self.user_activity_t = 0.0
         self._esc_times: list[float] = []
+        self.input_check = None
+        self.typed_count = 0
         self._listeners = []
 
     # -- user override -------------------------------------------------
     def start_listeners(self):
+        from pynput import keyboard, mouse
         anchor = [None, None, 0.0]                # where the pointer was when this bit of movement began
 
         def on_move(x, y):
@@ -176,13 +189,13 @@ class Executor:
             self.paused.set()
 
         def on_press(key):
-            if time.monotonic() < max(self._injecting_until, self._keys_until):
-                return
             if key == keyboard.Key.esc:
                 now = time.monotonic()
                 self._esc_times = [t for t in self._esc_times if now - t < 0.6] + [now]
                 if len(self._esc_times) >= 2:
                     self.stopped.set()
+                return
+            if time.monotonic() < max(self._injecting_until, self._keys_until):
                 return
             self.user_activity_t = time.monotonic()
             self.paused.set()
@@ -216,6 +229,7 @@ class Executor:
             raise InterruptedError("user took over")
 
     def _inject(self, dur: float = 0.12):
+        self._check()
         self._injecting_until = time.monotonic() + dur
 
     # -- primitives ----------------------------------------------------
@@ -245,24 +259,34 @@ class Executor:
                 time.sleep(0.008)
 
     def click(self, x, y, button="left", count=1):
+        from pynput import mouse
         self.move(x, y)
         self._inject()
+        if self.input_check:
+            self.input_check()
+        self._check()
         self.m.click(getattr(mouse.Button, button), count)
 
     def drag(self, x1, y1, x2, y2):
+        from pynput import mouse
         self.move(x1, y1)
+        if self.input_check:
+            self.input_check()
         self._inject(); self.m.press(mouse.Button.left)
         try:
             self.move(x2, y2)
         finally:
-            self._inject(); self.m.release(mouse.Button.left)
+            self.m.release(mouse.Button.left)
 
     def scroll(self, x, y, dy, dx=0):
         self.move(x, y)
         self._inject(); self.m.scroll(dx, dy)
 
     def type(self, text: str):
+        self.typed_count = 0
         for ch in text:
+            if self.input_check:
+                self.input_check()
             self._check()
             self._inject(0.2)
             if ch == "\n":
@@ -272,8 +296,9 @@ class Executor:
             else:
                 self.kb.char(ch)
             self._keys_until = time.monotonic() + 0.6
+            self.typed_count += 1
             if self.type_delay:
-                time.sleep(self.type_delay)
+                self.stopped.wait(self.type_delay)
 
     def hotkey(self, combo: str):
         self._check()
@@ -281,6 +306,8 @@ class Executor:
         n = max(1, min(int(times), 50)) if times.strip().isdigit() else 1
         for _ in range(n):
             self._check()
+            if self.input_check:
+                self.input_check()
             self._inject(0.3)
             self.kb.combo(combo)
             self._keys_until = time.monotonic() + 0.6
@@ -307,7 +334,7 @@ class Executor:
         elif kind == "wait":
             end = time.monotonic() + min(float(a.get("s", 1)), 10)
             while time.monotonic() < end:
-                self._check(); time.sleep(0.05)
+                self._check(); self.stopped.wait(0.01)
         else:
             return f"skipped unknown action {kind!r}"
         return "ok"

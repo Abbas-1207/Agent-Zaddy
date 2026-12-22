@@ -5,9 +5,9 @@ check it against the release's SHA256SUMS.txt, unpack it next to the current ins
 restart. The swap is done by the *new* binary after the old one exits (a running Windows
 program can't replace its own files):
 
-    UltraDive.update/…/UltraDive --finish-update <install dir> <old pid>
+    AGENT ZADDY.update/…/AGENT ZADDY --finish-update <install dir> <old pid>
         waits for the old app to exit, replaces the install dir with the new files,
-        starts the updated app, which then deletes UltraDive.update.
+        starts the updated app, which then deletes AGENT ZADDY.update.
 
 From source (a git checkout): `git pull --ff-only` when the working tree is clean.
 """
@@ -26,9 +26,9 @@ from pathlib import Path
 
 from . import __version__
 
-REPO = "ReallyFloppyPenguin/UltraDive"
+REPO = "Abbas-1207/Agent-Zaddy"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
-STAGING = "UltraDive.update"
+STAGING = "AGENT ZADDY.update"
 
 
 def frozen() -> bool:
@@ -144,21 +144,20 @@ def _safe_extract(archive: Path, dest: Path):
 
 
 def _new_exe(root: Path) -> Path:
-    """The UltraDive executable inside an unpacked release."""
-    names = (["UltraDive.exe", "OpenSkydive.exe", "OpenDive.exe"] if sys.platform == "win32"
-             else ["UltraDive", "OpenSkydive", "OpenDive"])  # the names before the renames
+    """The AGENT ZADDY executable inside an unpacked release."""
+    names = ["AgentZaddy.exe" if sys.platform == "win32" else "AgentZaddy"]
     found = [p for p in sorted(root.rglob("*")) if p.name in names and p.is_file()
              and (sys.platform != "darwin" or p.parent.name == "MacOS")]
     for n in names:                                           # prefer the current name
         for p in found:
             if p.name == n:
                 return p
-    raise RuntimeError("the downloaded update has no UltraDive program in it")
+    raise RuntimeError("the downloaded update has no AGENT ZADDY program in it")
 
 
 def _new_root(exe: Path) -> Path:
     if sys.platform == "darwin":
-        return exe.parent.parent.parent              # …/UltraDive.app/Contents/MacOS/UltraDive
+        return exe.parent.parent.parent              # …/AGENT ZADDY.app/Contents/MacOS/AGENT ZADDY
     return exe.parent
 
 
@@ -240,8 +239,7 @@ def finish(target: str, pid: str):
 def cleanup():
     """Called at app start: remove a finished update's staging folder."""
     if frozen():
-        for name in (STAGING, "OpenSkydive.update", "OpenDive.update"):   # also an old version's, by its name
-            shutil.rmtree(install_dir().parent / name, ignore_errors=True)
+        shutil.rmtree(install_dir().parent / STAGING, ignore_errors=True)
 
 
 def update_source() -> str:

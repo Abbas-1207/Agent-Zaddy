@@ -2,7 +2,7 @@
 
 The agent saves a fact with {"a":"remember","text":"..."} when it learns something that will
 help with later requests (your name, the apps and sites you use, how you like things done).
-Facts live in a plain Markdown list, ~/.ultradive/memory.md, on this computer only. You can
+Facts live in a plain Markdown list, ~/.agent-zaddy/memory.md, on this computer only. You can
 read, edit or clear it in the app (Settings → Beta) or in any text editor. They're added
 to the model's instructions at the start of each session.
 
@@ -16,8 +16,8 @@ from . import config
 
 MAX_FACTS = 100
 MAX_LEN = 200
-HEADER = ("# What UltraDive knows about you\n\n"
-          "One fact per line. Edit or delete lines freely; UltraDive reads this at the start of each session.\n\n")
+HEADER = ("# What AGENT ZADDY knows about you\n\n"
+          "One fact per line. Edit or delete lines freely; AGENT ZADDY reads this at the start of each session.\n\n")
 
 _SECRET = re.compile(
     r"pass(word|wd|code|phrase)|\bpin\b|\botp\b|one[- ]time code|2fa|security (code|answer)|\bcvv\b|\bcvc\b"

@@ -1,7 +1,7 @@
 [project]
-name = "ultradive"
+name = "agent-zaddy"
 dynamic = ["version"]
-description = "Open-source alternative to OpenAI Skydive: a voice and text computer-use AI agent that watches your screen and clicks and types for you, on Windows, macOS and Linux"
+description = "AGENT ZADDY desktop assistant for Windows with local vision and voice control"
 requires-python = ">=3.11"
 dependencies = ["mss>=9", "pillow>=10", "pynput>=1.7", "httpx>=0.27", "numpy>=1.26"]
 license = "MIT"
@@ -26,10 +26,10 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://reallyfloppypenguin.github.io/UltraDive/"
-Source = "https://github.com/ReallyFloppyPenguin/UltraDive"
-Download = "https://github.com/ReallyFloppyPenguin/UltraDive/releases/latest"
-Issues = "https://github.com/ReallyFloppyPenguin/UltraDive/issues"
+Homepage = "https://github.com/Abbas-1207/Agent-Zaddy"
+Source = "https://github.com/Abbas-1207/Agent-Zaddy"
+Download = "https://github.com/Abbas-1207/Agent-Zaddy/releases/latest"
+Issues = "https://github.com/Abbas-1207/Agent-Zaddy/issues"
 
 [project.optional-dependencies]
 bench = ["playwright>=1.45"]
@@ -41,6 +41,8 @@ all = ["sounddevice>=0.4", "faster-whisper>=1.0", "piper-tts>=1.3", "kokoro-onnx
        "opencv-python-headless>=4.8", "PySide6-Essentials>=6.6"]
 
 [project.scripts]
+agent-zaddy = "ultradive.cli:main"
+agent-zaddy-app = "ultradive.app:main"
 ultradive = "ultradive.cli:main"
 ultradive-app = "ultradive.app:main"
 openskydive = "ultradive.cli:main"       # the old names (UltraDive was OpenSkydive, and OpenDive before)

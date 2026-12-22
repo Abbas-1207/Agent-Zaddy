@@ -1,4 +1,4 @@
-"""UltraDive's on-screen UI (the "HUD"), modelled on Skydive's floating control.
+"""AGENT ZADDY's on-screen UI (the "HUD"), modelled on Skydive's floating control.
 
   ╭──────────────────────────────────────────────────────────────╮
   │ ◉  ▂▅▇▅▂  "open the browser and search for…"            ■ Stop│
@@ -326,7 +326,7 @@ def _serve():  # pragma: no cover - GUI
     f_sub = tkfont.Font(family=fam, size=10)
     f_btn = tkfont.Font(family=fam, size=10, weight="bold")
     text_x = 118
-    main = cv.create_text(text_x, H / 2 - 11, anchor="w", text="UltraDive", fill="#f2f4f8", font=f_main)
+    main = cv.create_text(text_x, H / 2 - 11, anchor="w", text="AGENT ZADDY", fill="#f2f4f8", font=f_main)
     sub = cv.create_text(text_x, H / 2 + 13, anchor="w", text="Type or speak a request", fill="#9aa3b5", font=f_sub)
     btn_bg = rrect(W - 92, H / 2 - 16, W - 18, H / 2 + 16, 14, fill="#262a36", outline="")
     btn = cv.create_text(W - 55, H / 2, text="■  Stop", fill="#e6e9f0", font=f_btn)

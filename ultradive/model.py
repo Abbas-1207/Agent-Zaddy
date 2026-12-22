@@ -77,7 +77,14 @@ class Client:
                  timeout: float = 90.0, max_tokens: int = 800, fallbacks: list[str] | None = None):
         self.provider, self.api_model = split_model(model)
         self.model = model
+        if self.provider == "openrouter":
+            if not all(m.endswith(":free") for m in [self.api_model, *(fallbacks or [])] if m):
+                raise ModelError("Only free OpenRouter models are enabled. Use ollama:qwen2.5vl:7b for local inference.")
+        elif self.provider != "ollama" or "cloud" in self.api_model.casefold():
+            raise ModelError("Use a local Ollama model or an OpenRouter :free model.")
         self.base = provider_url(self.provider)
+        if self.provider == "ollama" and httpx.URL(self.base).host not in {"localhost", "127.0.0.1", "::1"}:
+            raise ModelError("Ollama must run on this PC. Use http://127.0.0.1:11434/v1.")
         self.openrouter = self.provider == "openrouter"
         self.fallbacks = [f for f in (fallbacks or []) if f and f != model] if self.openrouter else []
         self.served_by: dict[str, int] = {}   # which model actually answered (fallback routing)
@@ -89,7 +96,7 @@ class Client:
             timeout = max(timeout, 300.0)     # local models can be slow to load and to answer
         self.reasoning = reasoning
         self.max_tokens = max_tokens
-        self.http = httpx.Client(timeout=httpx.Timeout(timeout, connect=10))
+        self.http = httpx.Client(timeout=httpx.Timeout(timeout, connect=10), trust_env=not local)
         self.ttft: list[float] = []   # time-to-first-token stats
 
     def warm(self, system: str = ""):
@@ -121,10 +128,64 @@ class Client:
     def _headers(self):
         h = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
         if self.openrouter:
-            h.update({"X-Title": "ultradive", "HTTP-Referer": "https://github.com/ReallyFloppyPenguin/UltraDive"})
+            h.update({"X-Title": "AGENT ZADDY", "HTTP-Referer": "https://github.com/Abbas-1207/Agent-Zaddy"})
         return h
 
+    def _ollama(self, messages, max_tokens, should_abort):
+        """Ollama's native endpoint honours num_ctx even on a 4096-default server."""
+        native = []
+        for msg in messages:
+            parts = msg["content"]
+            if isinstance(parts, str):
+                native.append(msg)
+                continue
+            content, images = [], []
+            for part in parts:
+                if part["type"] == "text":
+                    content.append(part["text"])
+                elif part["type"] == "image_url":
+                    images.append(part["image_url"]["url"].split(",", 1)[1])
+                else:
+                    raise ModelError("Use local transcription for Ollama voice input.")
+            native.append({"role": msg["role"], "content": "\n".join(content), "images": images})
+        body = {"model": self.api_model, "messages": native, "stream": True,
+                "options": {"num_ctx": 16384, "num_predict": max_tokens, "temperature": 0.2}}
+        url = self.base.rstrip("/").removesuffix("/v1") + "/api/chat"
+        started = time.monotonic()
+        first = True
+        try:
+            with self.http.stream("POST", url, json=body) as r:
+                if r.status_code != 200:
+                    r.read()
+                    raise ModelError(f"Ollama HTTP {r.status_code} (num_ctx=16384). "
+                                     f"Check model installation and available RAM. {r.text[:300]}")
+                for line in r.iter_lines():
+                    if should_abort():
+                        return
+                    if not line.strip():
+                        continue
+                    chunk = json.loads(line)
+                    if chunk.get("error"):
+                        raise ModelError(f"Ollama (num_ctx=16384): {chunk['error']}")
+                    delta = chunk.get("message", {}).get("content")
+                    if delta:
+                        if first:
+                            self.ttft.append(time.monotonic() - started)
+                            self.served_by[self.api_model] = self.served_by.get(self.api_model, 0) + 1
+                            first = False
+                        yield delta
+                    if chunk.get("done"):
+                        if chunk.get("done_reason") == "length":
+                            raise ModelError("Ollama reached its limit. Shorten the task or increase num_ctx above 16384.")
+                        return
+                raise ModelError("Ollama disconnected before completion (num_ctx=16384). Check available RAM.")
+        except (httpx.HTTPError, ValueError) as exc:
+            raise ModelError(f"Check Ollama is running locally and has RAM for num_ctx=16384. {exc}") from exc
+
     def stream_text(self, messages, should_abort=lambda: False) -> Iterator[str]:
+        if self.provider == "ollama":
+            yield from self._ollama(messages, self.max_tokens, should_abort)
+            return
         t0 = time.monotonic()
         first = True
         for attempt in range(4):
@@ -165,6 +226,8 @@ class Client:
                 return
 
     def complete(self, messages, max_tokens: int = 300) -> str:
+        if self.provider == "ollama":
+            return "".join(self._ollama(messages, max_tokens, lambda: False)).strip()
         r = self.http.post(f"{self.base}/chat/completions", headers=self._headers(),
                            json=self._body(messages, False, max_tokens))
         if r.status_code != 200:
@@ -390,7 +453,7 @@ class ClaudeCodeClient:
 def make_client(model: str, **kw):
     """`claude-code:haiku` / `claude-code:sonnet` → local Claude Code CLI; anything else → OpenRouter."""
     if model.startswith("claude-code"):
-        return ClaudeCodeClient(model.split(":", 1)[1] if ":" in model else "haiku")
+        raise ModelError("Use a local Ollama model or an OpenRouter :free model.")
     return Client(model, **kw)
 
 

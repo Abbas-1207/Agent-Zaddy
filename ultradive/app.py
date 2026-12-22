@@ -1,4 +1,4 @@
-"""UltraDive: the desktop app. Run tasks, read past sessions, change settings.
+"""AGENT ZADDY: the desktop app. Run tasks, read past sessions, change settings.
 
 Black and white, one font (Inter), three sections:
   Run       type a request, Start / Stop, answer questions, see what it did
@@ -52,7 +52,7 @@ def _openrouter_vision() -> list[str]:
     import httpx
     try:
         data = httpx.get("https://openrouter.ai/api/v1/models", timeout=8).json()["data"]
-        return sorted(m["id"] for m in data if "image" in m.get("architecture", {}).get("input_modalities", []))
+        return sorted(m["id"] for m in data if m["id"].endswith(":free") and "image" in m.get("architecture", {}).get("input_modalities", []))
     except Exception:
         return []
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
@@ -133,9 +133,9 @@ def qss() -> str:
     QPushButton#nav:hover {{ background: {GREY_100}; color: {INK}; }}
     QPushButton#nav:checked {{ background: {INK}; color: {PAPER}; }}
     QPushButton#nav:focus {{ outline: none; border: 1px solid {INK}; }}
-    QPushButton#primary {{ background: {INK}; color: {PAPER}; border: 1px solid {INK}; border-radius: 10px;
+    QPushButton#primary {{ background: #BAFF64; color: #10151C; border: 1px solid #9BD450; border-radius: 10px;
                            padding: 9px 18px; font-weight: 600; }}
-    QPushButton#primary:hover {{ background: {INK_HOVER}; border-color: {INK_HOVER}; }}
+    QPushButton#primary:hover {{ background: #A8EE50; border-color: #82BC39; }}
     QPushButton#primary:disabled {{ background: {GREY_200}; border-color: {GREY_200}; color: {GREY_500}; }}
     QPushButton#secondary {{ background: {PAPER}; color: {INK}; border: 1px solid {LINE}; border-radius: 10px;
                              padding: 9px 16px; font-weight: 500; }}
@@ -542,14 +542,13 @@ def app_icon() -> QIcon:
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing)
     p.setPen(Qt.NoPen)
-    p.setBrush(QColor(INK))
+    p.setBrush(QColor("#10151C"))
     p.drawRoundedRect(QRectF(8, 8, 112, 112), 28, 28)
-    p.setPen(QPen(QColor(PAPER), 9))
-    p.setBrush(Qt.NoBrush)
-    p.drawEllipse(QRectF(38, 38, 52, 52))
-    p.setPen(Qt.NoPen)
-    p.setBrush(QColor(PAPER))
-    p.drawEllipse(QRectF(56, 56, 16, 16))
+    p.setPen(QPen(QColor("#BAFF64"), 11, Qt.SolidLine, Qt.RoundCap))
+    p.drawLine(37, 36, 91, 36)
+    p.drawLine(91, 36, 37, 92)
+    p.drawLine(37, 92, 91, 92)
+    p.drawLine(52, 64, 76, 64)
     p.end()
     return QIcon(pm)
 
@@ -570,11 +569,11 @@ class RunPage(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(40, 36, 40, 32)
         lay.setSpacing(14)
-        title = label("What should UltraDive do?", "h1")
+        title = label("Yo, homie. What are we doing today?", "h1")
         lay.addWidget(title)
         self.prompt = QPlainTextEdit()
         self.prompt.setObjectName("prompt")
-        self.prompt.setPlaceholderText("e.g. Open Firefox and find the weather in Paris")
+        self.prompt.setPlaceholderText("Try “Open Notepad and type Hello, world!”")
         self.prompt.setAccessibleName("Request")
         self.prompt.setFixedHeight(96)
         title.setBuddy(self.prompt)
@@ -614,7 +613,7 @@ class RunPage(QWidget):
         self.preview = QLabel()
         self.preview.setObjectName("preview")
         self.preview.setAccessibleName("Background screen")
-        self.preview.setToolTip("What UltraDive sees on its background screen (Beta: Background mode)")
+        self.preview.setToolTip("What AGENT ZADDY sees on its background screen (Beta: Background mode)")
         self.preview.setFixedHeight(200)
         self.preview.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         self.preview.setVisible(False)
@@ -634,7 +633,7 @@ class RunPage(QWidget):
         self.log.setObjectName("log")
         self.log.setReadOnly(True)
         self.log.setAccessibleName("Activity")
-        self.log.setPlaceholderText("What UltraDive does shows up here.")
+        self.log.setPlaceholderText("What AGENT ZADDY does shows up here.")
         lay.addWidget(self.log, 1)
 
     def _refresh_preview(self):
@@ -695,7 +694,7 @@ class RunPage(QWidget):
         self.proc.readyReadStandardOutput.connect(self._read)
         self.proc.finished.connect(self._ended)
         self.proc.start(sys.executable, ["-m", "ultradive.cli", "-i", "--voice" if voice else "--no-voice"])
-        self.proc.waitForStarted(5000)
+        self.stop_btn.setEnabled(self.proc.waitForStarted(5000))
         self._append("Starting a session…" if not voice else "Starting to listen…")
         if voice:
             self.status.setText("Loading speech recognition… (a few seconds the first time)")
@@ -744,7 +743,7 @@ class RunPage(QWidget):
     def stop(self):
         if self.proc and self.proc.state() != QProcess.NotRunning:
             self.proc.write(b"/stop\n")
-        self._set_running(False, "Stopped.")
+        self._set_running(False, "Stopping…")
 
     def shutdown(self):
         if self.proc and self.proc.state() != QProcess.NotRunning:
@@ -758,7 +757,7 @@ class RunPage(QWidget):
 
     def _set_running(self, on: bool, status: str, waiting: bool = False):
         self.running, self.waiting = on, waiting
-        self.stop_btn.setEnabled(on)
+        self.stop_btn.setEnabled(on or bool(self.proc and self.proc.state() != QProcess.NotRunning))
         if not on and self.talk_btn.isChecked() and status in ("Done.", "Stopped."):
             status = status[:-1] + ". Still listening: say the next thing."
         self.start_btn.setText("Answer" if waiting else ("Send" if on else "Start"))
@@ -772,13 +771,13 @@ class RunPage(QWidget):
         data = bytes(self.proc.readAllStandardOutput()).decode("utf-8", "replace")
         for raw in data.replace("\r", "\n").splitlines():
             line = ANSI.sub("", raw).rstrip()
-            if not line.strip() or "Warning" in line or line.startswith("ultradive ·"):
+            if not line.strip() or "Warning" in line or line.startswith("AGENT ZADDY ·"):
                 continue
             line = line.strip()
             if line.startswith("🎙") and "listening" not in line:
                 continue                     # live partial captions: too chatty for the log
             if line.startswith("🎙"):
-                self.status.setText("Listening. Say what you want done, then pause.")
+                self.status.setText("Listening. Say “Hey Zaddy” and your request." if config.load()["wake_word"] else "Listening.")
                 continue
             if line.startswith("🗣"):
                 said = line.split("you:", 1)[-1].split("   (", 1)[0].strip()
@@ -797,7 +796,7 @@ class RunPage(QWidget):
                                   waiting=True)
                 self.prompt.setFocus()
             elif line.startswith("⚠ About to"):
-                self.status.setText("Confirming… press Esc to cancel.")
+                self.status.setText("Approve once or deny on the pill. No answer cancels.")
 
     def _ended(self, *_):
         if self.sender() is not self.proc:
@@ -844,7 +843,7 @@ def transcript_html(md: str) -> str:
     title, model, rows = "", "", []
     for line in md.splitlines():
         if line.startswith("# "):
-            title = line[2:].replace("UltraDive session ", "")
+            title = line[2:].replace("AGENT ZADDY session ", "")
         elif line.startswith("Model:"):
             model = line.split(":", 1)[1].strip().strip("`")
         else:
@@ -856,10 +855,10 @@ def transcript_html(md: str) -> str:
            "<table cellspacing='0' cellpadding='0' width='100%'>"]
     for t, who, what in rows:
         you = who.startswith("You")
-        who_txt = "You" if you else ("UltraDive" if who == "UltraDive" else who.capitalize())
+        who_txt = "You" if you else ("AGENT ZADDY" if who == "AGENT ZADDY" else who.capitalize())
         what = re.sub(r"^done: ", "", what)
-        weight = "600" if you or who == "UltraDive" else "400"
-        colour = INK if you or who == "UltraDive" else GREY_500
+        weight = "600" if you or who == "AGENT ZADDY" else "400"
+        colour = INK if you or who == "AGENT ZADDY" else GREY_500
         out.append(f"<tr><td style='color:{GREY_500}; font-variant-numeric: tabular-nums; padding:5px 14px 5px 0; white-space:nowrap' valign='top'>"
                    f"{html.escape(t[:5])}</td>"
                    f"<td style='padding:5px 14px 5px 0; white-space:nowrap; font-weight:{weight}' valign='top'>"
@@ -888,7 +887,7 @@ class HistoryPage(QWidget):
             b.setCursor(Qt.PointingHandCursor)
             head.addWidget(b)
         lay.addLayout(head)
-        lay.addWidget(label("Every session keeps a text transcript: what you asked and what UltraDive did. "
+        lay.addWidget(label("Every session keeps a text transcript: what you asked and what AGENT ZADDY did. "
                             "Never screenshots or audio.", "muted"))
         split = QSplitter()
         split.setHandleWidth(12)
@@ -1048,12 +1047,11 @@ class SettingsPage(QWidget):
         from .model import PROVIDERS
         self.provider = QComboBox()
         self.provider.setMaxVisibleItems(14)
-        self.provider.addItem("Claude Code (your login)", "claude-code")
-        for pid, (plabel, *_rest) in PROVIDERS.items():
-            self.provider.addItem(plabel, pid)
+        for pid in ("ollama", "openrouter"):
+            self.provider.addItem(PROVIDERS[pid][0] + (" · free models" if pid == "openrouter" else ""), pid)
         self.provider.currentIndexChanged.connect(self._provider_changed)
-        add(setting_row("Provider", "Where the model runs. Claude Code uses your Claude login. Ollama, "
-                                    "LM Studio and custom servers run on your own machine.", self.provider))
+        add(setting_row("Provider", "Ollama runs locally with 16,384 tokens. OpenRouter free models "
+                                    "receive screen images if selected.", self.provider))
 
         mw = QWidget()
         ml = QHBoxLayout(mw)
@@ -1103,7 +1101,7 @@ class SettingsPage(QWidget):
         self._update_ready.connect(self._on_update_any)
         self._update_progress.connect(self._on_progress)
         self._model_cache: dict[str, list[str]] = {}
-        cur_prov = self._provider_of(self.cfg.get("model") or "claude-code:sonnet")
+        cur_prov = self._provider_of(self.cfg.get("model") or "ollama:qwen2.5vl:7b")
         self.provider.blockSignals(True)
         self.provider.setCurrentIndex(max(0, self.provider.findData(cur_prov)))
         self.provider.blockSignals(False)
@@ -1138,7 +1136,7 @@ class SettingsPage(QWidget):
         tb = Toggle(bool(self.cfg.get("talk_back")), "Talk back when I speak")
         tb.toggled.connect(lambda on: self.set(talk_back=on))
         add(setting_row("Talk back when I speak",
-                        "When you speak a request, UltraDive answers out loud: its questions, updates and the "
+                        "When you speak a request, AGENT ZADDY answers out loud: its questions, updates and the "
                         "final summary. Typed requests stay silent. Uses a natural voice on this computer "
                         "(downloaded once, about 60 MB) or the system voice.", tb))
 
@@ -1157,7 +1155,7 @@ class SettingsPage(QWidget):
             vp.addItem(text, key)
         vp.setCurrentIndex(max(0, vp.findData(self.cfg.get("voice_pause") or "normal")))
         vp.currentIndexChanged.connect(lambda i: self.set(voice_pause=vp.itemData(i)))
-        add(setting_row("Pause before sending", "How long you can pause mid-sentence before UltraDive takes what "
+        add(setting_row("Pause before sending", "How long you can pause mid-sentence before AGENT ZADDY takes what "
                                                 "you said. Choose Long if it cuts you off.", vp))
         lang = QLineEdit(self.cfg.get("language") or "")
         lang.setPlaceholderText("auto")
@@ -1221,19 +1219,19 @@ class SettingsPage(QWidget):
         # Safety ---------------------------------------------------------------
         section("Safety", advanced=True)
         cs = QComboBox()
-        for sec in (2, 3, 5, 10):
+        for sec in (30, 60, 90, 120):
             cs.addItem(f"{sec} seconds", float(sec))
-        cur_s = float(self.cfg.get("confirm_seconds", 3))
+        cur_s = float(self.cfg.get("confirm_seconds", 90))
         if cs.findData(cur_s) < 0:
             cs.addItem(f"{cur_s:g} seconds", cur_s)
         cs.setCurrentIndex(cs.findData(cur_s))
         cs.currentIndexChanged.connect(lambda i: self.set(confirm_seconds=float(cs.itemData(i))))
-        add(setting_row("Pause before sending or deleting", "Before anything that sends, buys or deletes, "
-                                                           "UltraDive waits this long. Press Esc to cancel.", cs))
+        add(setting_row("Approval timeout", "Choose Approve on the pill for each protected action. "
+                        "Deny, Stop or no answer cancels it.", cs))
         rv = Toggle(self.cfg.get("guard_model") != "", "Second-opinion check")
         rv.toggled.connect(lambda on: self.set(guard_model=None if on else ""))
-        add(setting_row("Second-opinion check", "A second model reviews risky actions before they run. "
-                                                "The pause and the blocklist always apply.", rv))
+        add(setting_row("Second-opinion check", "A separate model call can reject risky actions. "
+                                                "Your approval is still required.", rv))
 
         # Privacy --------------------------------------------------------------
         section("Privacy", advanced=True)
@@ -1254,7 +1252,7 @@ class SettingsPage(QWidget):
         bgt.setEnabled(bg_ok)
         bgt.toggled.connect(lambda on: self.set(beta={"background": on}))
         add(setting_row("Background mode",
-                        "UltraDive works on its own invisible screen with its own browser, so you keep your mouse, "
+                        "AGENT ZADDY works on its own invisible screen with its own browser, so you keep your mouse, "
                         "keyboard and screen. Watch it on the Run page. "
                         + ("Stop it with the Stop button: Esc Esc can't reach that screen." if bg_ok
                            else f"Not available here: {bg_why}."), bgt))
@@ -1275,7 +1273,7 @@ class SettingsPage(QWidget):
 
         mem = Toggle(bool(beta.get("memory")), "Memory")
         mem.toggled.connect(lambda on: self.set(beta={"memory": on}))
-        add(setting_row("Memory", "UltraDive learns about you as you use it (your name, the apps and sites you "
+        add(setting_row("Memory", "AGENT ZADDY learns about you as you use it (your name, the apps and sites you "
                                   "use, how you like things done) and remembers it next time. Stored only on this "
                                   "computer. Never passwords, codes or card numbers.", mem))
         mw2 = QWidget()
@@ -1308,7 +1306,7 @@ class SettingsPage(QWidget):
         rm.clicked.connect(self._remove_schedule)
         sched_row = SettingRow("Check-ins and schedules",
                                "Ask for things later or on repeat (\"every morning at 9, check my calendar\"). "
-                               "They run while UltraDive is open. Select one to remove it.", rm)
+                               "They run while AGENT ZADDY is open. Select one to remove it.", rm)
         box = add(sched_row)
         box.layout().insertWidget(1, self.sched_list)
         box.layout().insertSpacing(2, 12)
@@ -1323,16 +1321,16 @@ class SettingsPage(QWidget):
         wt = Toggle(bool(beta.get("windows")), "Windows")
         wt.toggled.connect(lambda on: self.set(beta={"windows": on}))
         add(setting_row("Windows",
-                        "UltraDive can show results in a window of its own (a table of prices, a chart, a "
+                        "AGENT ZADDY can show results in a window of its own (a table of prices, a chart, a "
                         "summary to keep), written in Python. If the code could change files, run programs or "
-                        "go online, you get the usual countdown first.", wt))
+                        "go online, you must approve the action first.", wt))
         from . import camera as _camera
         cam_ok, cam_why = _camera.available()
         ct = Toggle(bool(self.cfg.get("camera")) and cam_ok, "Camera")
         ct.setEnabled(cam_ok)
         ct.toggled.connect(lambda on: self.set(camera=on))
         add(setting_row("Camera",
-                        "UltraDive may look through your webcam when it helps (\u201cwhat am I holding up?\u201d, "
+                        "AGENT ZADDY may look through your webcam when it helps (\u201cwhat am I holding up?\u201d, "
                         "\u201cread this card\u201d). It takes one picture at a time, only when needed, and says "
                         "so on the pill. Pictures are never saved." + ("" if cam_ok else f" {cam_why}."), ct))
         cdev = QLineEdit(str(self.cfg.get("camera_device") or ""))
@@ -1355,7 +1353,7 @@ class SettingsPage(QWidget):
             b.clicked.connect(fn)
             pl.addWidget(b)
         add(setting_row("Add actions with plugins",
-                        "A plugin is a small Python file in the plugins folder that gives UltraDive a new action "
+                        "A plugin is a small Python file in the plugins folder that gives AGENT ZADDY a new action "
                         "(look something up, call an API, control an app). Plugins run with your permissions: "
                         "only turn on ones you trust. Changes apply straight away.", pw))
         self.plugin_box = QWidget()
@@ -1381,7 +1379,7 @@ class SettingsPage(QWidget):
         ul.addWidget(self.update_btn)
         how = ("Downloaded app: installs the new version and restarts." if update.frozen() else
                "Running from source: pulls the latest code with git.")
-        self.update_title = SettingRow(f"UltraDive {__version__}", how, uw)
+        self.update_title = SettingRow(f"AGENT ZADDY {__version__}", how, uw)
         add(self.update_title)
         self.update_info = None
         au = Toggle(bool((self.cfg.get("updates") or {}).get("auto_check", True)), "Check automatically")
@@ -1398,13 +1396,13 @@ class SettingsPage(QWidget):
     def _background_sign_in(self):
         from . import background
         if background.browser_in_use():
-            QMessageBox.information(self, "UltraDive", "The background browser is open in a background task. "
+            QMessageBox.information(self, "AGENT ZADDY", "The background browser is open in a background task. "
                                                       "Stop that task first, then try again.")
             return
         try:
             background.sign_in_browser()
         except Exception as e:
-            QMessageBox.warning(self, "UltraDive", f"Couldn't open the browser: {e}")
+            QMessageBox.warning(self, "AGENT ZADDY", f"Couldn't open the browser: {e}")
 
     def _memory_hint(self):
         from . import memory
@@ -1416,10 +1414,10 @@ class SettingsPage(QWidget):
     def _edit_memory(self):
         from . import memory
         d = QDialog(self)
-        d.setWindowTitle("What UltraDive knows about you")
+        d.setWindowTitle("What AGENT ZADDY knows about you")
         d.resize(560, 420)
         v = QVBoxLayout(d)
-        v.addWidget(label("One fact per line. Delete a line to make UltraDive forget it.", "muted"))
+        v.addWidget(label("One fact per line. Delete a line to make AGENT ZADDY forget it.", "muted"))
         ed = QPlainTextEdit("\n".join(memory.load()))
         ed.setObjectName("prompt")
         v.addWidget(ed, 1)
@@ -1442,7 +1440,7 @@ class SettingsPage(QWidget):
 
     def _forget_memory(self):
         from . import memory
-        if QMessageBox.question(self, "UltraDive", "Forget everything UltraDive has learned about you?") \
+        if QMessageBox.question(self, "AGENT ZADDY", "Forget everything AGENT ZADDY has learned about you?") \
                 == QMessageBox.Yes:
             memory.clear()
             self._memory_hint()
@@ -1467,7 +1465,7 @@ class SettingsPage(QWidget):
         if not (it and it.data(Qt.UserRole)):
             self._flash("Select one to remove")
             return
-        if QMessageBox.question(self, "UltraDive", f"Remove this schedule?\n\n{it.text()}") != QMessageBox.Yes:
+        if QMessageBox.question(self, "AGENT ZADDY", f"Remove this schedule?\n\n{it.text()}") != QMessageBox.Yes:
             return
         if it and it.data(Qt.UserRole):
             schedule.remove(it.data(Qt.UserRole))
@@ -1577,9 +1575,9 @@ class SettingsPage(QWidget):
             try:
                 msg = update.update_source()
             except Exception as e:
-                QMessageBox.warning(self, "UltraDive", f"Couldn't update: {e}")
+                QMessageBox.warning(self, "AGENT ZADDY", f"Couldn't update: {e}")
                 return
-            QMessageBox.information(self, "UltraDive", f"Updated ({msg}). Restart UltraDive to use it.")
+            QMessageBox.information(self, "AGENT ZADDY", f"Updated ({msg}). Restart AGENT ZADDY to use it.")
             return
         if update.managed_install():            # AppImage / .deb: get the new installer from the release page
             from PySide6.QtGui import QDesktopServices
@@ -1611,7 +1609,7 @@ class SettingsPage(QWidget):
         if info is None and err.startswith("update failed"):
             self.update_btn.setEnabled(True)
             self.update_btn.setText("Try again")
-            QMessageBox.warning(self, "UltraDive", err)
+            QMessageBox.warning(self, "AGENT ZADDY", err)
             return
         self._on_update(info, err)
 
@@ -1648,6 +1646,8 @@ class SettingsPage(QWidget):
     def _presets(self, prov: str) -> list[tuple[str, str]]:
         if prov == "claude-code":
             return CLAUDE_CODE_MODELS
+        if prov == "ollama":
+            return [("qwen2.5vl:7b", "Qwen 2.5 VL · 7B")]
         if prov == "anthropic":
             return ANTHROPIC_MODELS
         if prov == "openrouter":
@@ -1667,7 +1667,7 @@ class SettingsPage(QWidget):
             from .model import list_models
             names = list_models(prov)
             if prov == "openrouter":            # only models that can see the screen
-                names = _openrouter_vision() or names
+                names = _openrouter_vision() or [n for n in names if n.endswith(":free")]
             if prov == "gemini":
                 names = [n.removeprefix("models/") for n in names]
             self._models_ready.emit(prov, names)
@@ -1793,9 +1793,9 @@ class SettingsPage(QWidget):
                                  "uses the system voice. All of them run on this computer.", vc))
         ww = Toggle(bool(self.cfg.get("wake_word")), "Wake word")
         ww.toggled.connect(lambda on: self.set(wake_word=on))
-        add(setting_row("Wake word: \u201cHey Sky\u201d",
-                        "Only respond when you start with \u201cHey Sky\u201d (\u201cHey Sky, open my email\u201d), "
-                        "or say \u201cHey Sky\u201d and then your request. Everything else you say is ignored. "
+        add(setting_row("Wake word: \u201cHey Zaddy\u201d",
+                        "Only respond when you start with \u201cHey Zaddy\u201d (\u201cHey Zaddy, open my email\u201d), "
+                        "or say \u201cHey Zaddy\u201d and then your request. Everything else you say is ignored. "
                         "Detected on this computer.", ww))
 
     # keyboard shortcuts --------------------------------------------------------------
@@ -1829,7 +1829,7 @@ class SettingsPage(QWidget):
         rb = QPushButton("Reset")
         rb.setObjectName("secondary")
         rb.clicked.connect(reset)
-        note = ("They work in any app while UltraDive is running. Click one, then press the new keys; "
+        note = ("They work in any app while AGENT ZADDY is running. Click one, then press the new keys; "
                 "Backspace turns it off.")
         if sys.platform == "darwin":
             note += " macOS needs the Accessibility permission (the same one it uses to control the Mac)."
@@ -1848,14 +1848,14 @@ class SettingsPage(QWidget):
         add(self.mcp_row)
         self._mcp_hint()
         from . import update
-        cmd = (f'claude mcp add ultradive -- "{sys.executable}" cli mcp' if update.frozen()
-               else "claude mcp add ultradive -- ultradive mcp")
+        cmd = (f'claude mcp add agent-zaddy -- "{sys.executable}" cli mcp' if update.frozen()
+               else "claude mcp add agent-zaddy -- agent-zaddy mcp")
         cp = QPushButton("Copy command")
         cp.setObjectName("secondary")
         cp.setCursor(Qt.PointingHandCursor)
         cp.clicked.connect(lambda: (QApplication.clipboard().setText(cmd), self._flash("Copied")))
-        add(setting_row("Use UltraDive from other agents",
-                        f"Claude Code, Cursor or Claude Desktop can ask UltraDive to do things on your screen. "
+        add(setting_row("Use AGENT ZADDY from other agents",
+                        f"Claude Code, Cursor or Claude Desktop can ask AGENT ZADDY to do things on your screen. "
                         f"For Claude Code run: {cmd}", cp))
 
     def _mcp_hint(self):
@@ -1863,7 +1863,7 @@ class SettingsPage(QWidget):
         on = [n for n, v in servers.items() if isinstance(v, dict) and not v.get("disabled")]
         self.mcp_row.set_hint(
             ("Connected at the start of each task: " + ", ".join(on) + ". ") if on else
-            "Give UltraDive tools from MCP servers (GitHub, a database, your notes…). Paste the same "
+            "Give AGENT ZADDY tools from MCP servers (GitHub, a database, your notes…). Paste the same "
             "\"mcpServers\" JSON that Claude Desktop or Cursor use. A server is a program on this computer: only "
             "add ones you trust.")
 
@@ -1914,11 +1914,11 @@ class SettingsPage(QWidget):
 
 
 # ------------------------------------------------------------------------------------- window
-SAMPLE_TASK = "Star the ultradive repo on github (github.com/ReallyFloppyPenguin/UltraDive)"
+SAMPLE_TASK = "Open Notepad and type exactly once: Hello from AGENT ZADDY."
 
 
 class WelcomePage(QWidget):
-    """First-run onboarding: what UltraDive does, how you stay in control, a model, a first task."""
+    """First-run onboarding: what AGENT ZADDY does, how you stay in control, a model, a first task."""
 
     STEPS = 3
 
@@ -1937,7 +1937,7 @@ class WelcomePage(QWidget):
         lay.addWidget(self.stack, 1)
 
         # 1 · what it is ---------------------------------------------------------
-        a = self._step("Welcome to UltraDive",
+        a = self._step("Welcome to AGENT ZADDY",
                        "Tell it what you want done, by typing or talking. It watches your screen and uses "
                        "the mouse and keyboard to do it, a few actions at a time.")
         self._points(a, [
@@ -1947,12 +1947,11 @@ class WelcomePage(QWidget):
         ])
         # 2 · staying in control -----------------------------------------------------
         b = self._step("You're always in control",
-                       "UltraDive shares your mouse and keyboard, so it gives way to you.")
+                       "AGENT ZADDY shares your mouse and keyboard, so it gives way to you.")
         self._points(b, [
             ("Move the mouse to pause", "It waits while you use the computer and carries on when you stop."),
             ("Esc Esc stops it", "Press Esc twice, anywhere, or click Stop on the pill."),
-            ("Risky clicks wait for you", "Before Send, Submit, Buy or Delete it counts down 3 seconds: "
-                                          "press Esc to cancel."),
+            ("You decide", "Choose Approve or Deny on the pill. No answer cancels the action."),
         ])
         # 3 · model and a first task ------------------------------------------------------
         c = self._step("Try a first task", "")
@@ -1970,8 +1969,7 @@ class WelcomePage(QWidget):
         task.setStyleSheet("font-size: 12pt; font-weight: 600;")
         task.setWordWrap(True)
         cl.addWidget(task)
-        cl.addWidget(label("It opens GitHub in your browser and stars UltraDive. If you're not signed in, "
-                           "it asks you to sign in yourself: it never types passwords.", "hint"))
+        cl.addWidget(label("Watch for the sentence in a new document. Leave it unsaved.", "hint"))
         cl.itemAt(2).widget().setWordWrap(True)
         c.addWidget(card)
         c.addStretch(1)
@@ -2053,6 +2051,8 @@ class WelcomePage(QWidget):
         from .model import PROVIDERS, split_model
         prov = split_model(model or "x")[0] if model else "openrouter"
         label_, _, env, local = PROVIDERS.get(prov, ("", "", None, False))
+        if prov == "ollama":
+            return f"Start Ollama and run ollama pull {model.split(':', 1)[1]} before trying this task.", True
         if local or config.api_key(prov) or (env and os.environ.get(env)):
             return f"Model: {model or 'the default'}. You're ready.", True
         art = "an" if label_[:1].lower() in "aeiou" else "a"
@@ -2080,7 +2080,7 @@ class WelcomePage(QWidget):
 class Main(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("UltraDive")
+        self.setWindowTitle("AGENT ZADDY")
         self.setWindowIcon(app_icon())
         self.resize(980, 660)
         self.setMinimumSize(760, 520)
@@ -2092,7 +2092,7 @@ class Main(QMainWindow):
 
         side = QWidget()
         side.setObjectName("sidebar")
-        side.setFixedWidth(208)
+        side.setFixedWidth(222)
         sl = QVBoxLayout(side)
         sl.setContentsMargins(16, 22, 16, 18)
         sl.setSpacing(4)
@@ -2101,7 +2101,7 @@ class Main(QMainWindow):
         icon.setPixmap(app_icon().pixmap(22, 22))
         mark.addWidget(icon)
         mark.addSpacing(6)
-        mark.addWidget(label("UltraDive", "wordmark"), 1)
+        mark.addWidget(label("AGENT ZADDY", "wordmark"), 1)
         sl.addLayout(mark)
         sl.addSpacing(22)
 
@@ -2130,7 +2130,7 @@ class Main(QMainWindow):
         self.update_badge.setVisible(False)
         self.update_badge.clicked.connect(lambda: self.go(2))
         sl.addWidget(self.update_badge)
-        sl.addWidget(label("Esc Esc stops UltraDive anywhere.", "hint"))
+        sl.addWidget(label("Esc Esc stops AGENT ZADDY anywhere.", "hint"))
         self.welcome = WelcomePage(self)
         self.welcome.ready = True
         self.pages.addWidget(self.welcome)
@@ -2203,8 +2203,8 @@ def main():
     from . import update
     update.cleanup()                            # a finished update's leftovers
     app = QApplication(sys.argv[:1])
-    app.setApplicationName("UltraDive")
-    app.setDesktopFileName("ultradive")         # matches ultradive.desktop (panel pinning, icons)
+    app.setApplicationName("AGENT ZADDY")
+    app.setDesktopFileName("agent-zaddy")         # matches ultradive.desktop (panel pinning, icons)
     app.setWindowIcon(app_icon())
     app.setStyle("Fusion")
     apply_theme()                               # the app's own light or dark palette, never a half-applied desktop one

@@ -1,6 +1,6 @@
-"""Build the UltraDive binary for this OS with PyInstaller, and pack it for a GitHub release.
+"""Build the AgentZaddy binary for this OS with PyInstaller, and pack it for a GitHub release.
 
-    python packaging/build.py            # -> dist/UltraDive-<version>-<os>-<arch>.(zip|tar.gz)
+    python packaging/build.py            # -> dist/AgentZaddy-<version>-<os>-<arch>.(zip|tar.gz)
 
 One binary is the app, the agent CLI and the pill (see packaging/entry.py). Voice (faster-whisper)
 is included; the Claude Code backend still needs the `claude` CLI on PATH.
@@ -16,7 +16,7 @@ import tarfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-NAME = "UltraDive"
+NAME = "AgentZaddy"
 
 
 def icon_png(out: Path) -> Path:
@@ -41,7 +41,7 @@ def main():
            "--icon", str(icon), "--windowed", "--onedir",
            "--distpath", str(ROOT / "dist"), "--workpath", str(build / "pyi"), "--specpath", str(build),
            "--collect-submodules", "ultradive", "--collect-data", "ultradive",
-           "--collect-submodules", "pynput",
+           "--collect-submodules", "pynput", "--add-data", f"{ROOT / 'LICENSE'}{sep}.",
            "--exclude-module", "playwright", "--exclude-module", "pytest",
            "--add-data", f"{icon}{sep}ultradive/assets"]
     for pkg in ("faster_whisper", "ctranslate2", "_sounddevice_data", "piper_tts", "onnxruntime",
@@ -52,21 +52,12 @@ def main():
         except Exception:
             pass
     if sys.platform == "darwin":
-        cmd += ["--osx-bundle-identifier", "io.github.reallyfloppypenguin.ultradive"]
+        cmd += ["--osx-bundle-identifier", "io.github.abbas-1207.agentzaddy"]
     cmd.append(str(ROOT / "packaging" / "entry.py"))
     subprocess.run(cmd, check=True, cwd=ROOT)
 
     dist = ROOT / "dist"
     stem = f"{NAME}-{version}-{osname}-{arch}"
-    # UltraDive was called OpenSkydive, and OpenDive before that. Installs from before a rename look for a
-    # program by their own name in the update and start it by that name, so the archive (not the
-    # installers) carries a copy under each old name.
-    if sys.platform == "darwin":
-        exe = dist / f"{NAME}.app" / "Contents" / "MacOS" / NAME
-    else:
-        exe = dist / NAME / (NAME + (".exe" if sys.platform == "win32" else ""))
-    for old_name in ("OpenSkydive", "OpenDive"):
-        shutil.copy2(exe, exe.with_name(old_name + exe.suffix))
     if sys.platform == "darwin":
         # macOS ends an app that opens the microphone or camera without saying why in Info.plist.
         import plistlib
@@ -74,9 +65,9 @@ def main():
         info = app / "Contents" / "Info.plist"
         with open(info, "rb") as fh:
             pl = plistlib.load(fh)
-        pl["NSMicrophoneUsageDescription"] = "UltraDive listens when you talk to it. Audio stays on this Mac."
-        pl["NSCameraUsageDescription"] = "UltraDive looks through the camera when you ask it to (Beta: Camera)."
-        pl["NSAppleEventsUsageDescription"] = "UltraDive controls apps for you when you ask it to."
+        pl["NSMicrophoneUsageDescription"] = "AgentZaddy listens when you talk to it. Audio stays on this Mac."
+        pl["NSCameraUsageDescription"] = "AgentZaddy looks through the camera when you ask it to (Beta: Camera)."
+        pl["NSAppleEventsUsageDescription"] = "AgentZaddy controls apps for you when you ask it to."
         with open(info, "wb") as fh:
             plistlib.dump(pl, fh)
         subprocess.run(["codesign", "--force", "--deep", "--sign", "-", str(app)], check=True)   # re-seal, ad hoc
@@ -89,8 +80,6 @@ def main():
         out = dist / f"{stem}.tar.gz"
         with tarfile.open(out, "w:gz") as tar:
             tar.add(dist / NAME, arcname=stem)
-    for old_name in ("OpenSkydive", "OpenDive"):              # the installers carry only the real name
-        exe.with_name(old_name + exe.suffix).unlink()
     print(out)
     gh_out = os.environ.get("GITHUB_OUTPUT")
     if gh_out:

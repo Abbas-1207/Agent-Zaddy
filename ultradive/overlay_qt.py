@@ -1,4 +1,4 @@
-"""The Qt HUD ("the pill"): UltraDive's on-screen UI. Falls back to the Tk HUD in overlay.py.
+"""The Qt HUD ("the pill"): AGENT ZADDY's on-screen UI. Falls back to the Tk HUD in overlay.py.
 
 Monochrome and quiet: a small black pill with one glyph per state (never colour alone),
 the current action, and a Stop button. It grows into a card for a question (answer options
@@ -636,7 +636,10 @@ class Hud(QWidget):
     def _expand(self, body: str, options=()):
         self.expanded, self.body, self.options = True, body, list(options)
         self.scroll_y = 0.0
-        self.doc.setMarkdown(body)
+        if self.state == "ask":
+            self.doc.setPlainText(body)
+        else:
+            self.doc.setMarkdown(body)
         self._style_doc()
         self._wrap_everything()
         self._relayout()
@@ -951,8 +954,10 @@ class Hud(QWidget):
         white = fg()
         p.setBrush(Qt.NoBrush)
         if st == "ready":
-            p.setPen(QPen(fg(150), 1.6))
-            p.drawEllipse(c, 5, 5)
+            accent = QColor("#BAFF64" if BG[0] < 128 else "#265928")
+            p.setPen(QPen(accent, 2, Qt.SolidLine, Qt.RoundCap))
+            for x1, y1, x2, y2 in [(-5, -6, 5, -6), (5, -6, -5, 6), (-5, 6, 5, 6), (-2, 0, 2, 0)]:
+                p.drawLine(c + QPointF(x1, y1), c + QPointF(x2, y2))
         elif st == "listening":
             live = self.level if time.monotonic() - self.level_t < 0.5 else 0.0
             for i in range(4):

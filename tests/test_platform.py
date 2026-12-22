@@ -125,7 +125,7 @@ def test_app_builds_and_saves_settings(tmp_path, monkeypatch):
     cfg = config.load()
     assert cfg["speed"] == "fastest" and cfg["hud"]["reduce_motion"] is True
     assert config.cli_defaults()["speed"] == "fastest"
-    assert "You" in A.transcript_html("- `12:00:00` **You (typed)**: hi\n- `12:00:01` **UltraDive**: done: **ok**")
+    assert "You" in A.transcript_html("- `12:00:00` **You (typed)**: hi\n- `12:00:01` **AGENT ZADDY**: done: **ok**")
     w.close()
 
 
@@ -270,17 +270,22 @@ def test_onboarding_on_first_open_then_sample_task(tmp_path, monkeypatch):
     app = QApplication.instance() or QApplication([])
     from ultradive import app as A, config
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    assert config.load()["model"] == "ollama:qwen2.5vl:7b"
+    assert config.load()["wake_word"]
+    config.update(model="google/gemma-4-31b-it:free")
     w0 = A.Main()                                  # no key yet: "Try it" leads to Settings instead
     for _ in range(2):
         w0.welcome.next.click()
     assert w0.welcome.next.text() == "Add a key"
     w0.welcome.next.click()
     assert w0.pages.currentWidget() is w0.settings
-    assert w0.run.prompt.toPlainText().startswith("Star the ultradive repo")
+    assert w0.run.prompt.toPlainText().startswith("Open Notepad")
     w0.close()
     config.update(model="ollama:llava", app={"onboarded": False})    # a local model needs no key
     w = A.Main()
     w.show()
+    assert w.windowTitle() == "AGENT ZADDY"
+    assert "homie" in w.run.findChildren(A.QLabel)[0].text()
     assert w.pages.currentWidget() is w.welcome and not w.side.isVisible()
     started = []
     monkeypatch.setattr(w.run, "start", lambda: started.append(w.run.prompt.toPlainText()))
@@ -288,7 +293,7 @@ def test_onboarding_on_first_open_then_sample_task(tmp_path, monkeypatch):
     w.welcome.next.click()
     assert w.welcome.next.text() == "Try it"
     w.welcome.next.click()
-    assert started and started[0].startswith("Star the ultradive repo on github")
+    assert started and started[0].startswith("Open Notepad")
     assert w.pages.currentWidget() is w.run and w.side.isVisible()
     assert config.load()["app"]["onboarded"] is True
     w.close()
